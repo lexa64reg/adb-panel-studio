@@ -1,0 +1,125 @@
+{
+  "name": "adb-panel-studio",
+  "displayName": "ADB Panel Studio",
+  "description": "Диагностика перехода 4K → Full HD, непрерывные логи, сравнение дампов, приложения и каталог ADB на русском.",
+  "version": "0.2.0",
+  "publisher": "lexa-local",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/lexa64reg/adb-panel-studio.git" },
+  "homepage": "https://github.com/lexa64reg/adb-panel-studio#readme",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "keywords": ["adb", "android", "4k", "panel", "russian"],
+  "main": "./src/extension.js",
+  "extensionKind": ["ui"],
+  "activationEvents": ["onView:adbPanel.devices", "onView:adbPanel.resolution", "onView:adbPanel.actions", "onView:adbPanel.apps", "onView:adbPanel.files", "onView:adbPanel.catalog"],
+  "capabilities": { "virtualWorkspaces": true, "untrustedWorkspaces": { "supported": true } },
+  "scripts": { "test": "node --test test/*.test.js", "package": "python tools/package.py" },
+  "contributes": {
+    "viewsContainers": { "activitybar": [{ "id": "adbPanel", "title": "ADB Panel Studio", "icon": "assets/adb.svg" }] },
+    "views": { "adbPanel": [
+      { "id": "adbPanel.devices", "name": "Устройства" },
+      { "id": "adbPanel.resolution", "name": "Диагностика 4K → Full HD" },
+      { "id": "adbPanel.actions", "name": "Управление" },
+      { "id": "adbPanel.apps", "name": "Приложения" },
+      { "id": "adbPanel.files", "name": "Файлы панели" },
+      { "id": "adbPanel.catalog", "name": "Каталог команд" }
+    ] },
+    "viewsWelcome": [
+      { "view": "adbPanel.devices", "contents": "Подключите панель по USB и подтвердите отладку. Для сети откройте подключение.\n[Подключить по сети](command:adbPanel.connect)\n[Сопряжение по коду](command:adbPanel.pair)\n[Настроить путь к ADB](command:adbPanel.configureAdb)" },
+      { "view": "adbPanel.apps", "contents": "Выберите готовое устройство и загрузите приложения.\n[Загрузить приложения](command:adbPanel.refreshApps)" },
+      { "view": "adbPanel.files", "contents": "Выберите готовое устройство. По умолчанию открывается /sdcard.\n[Выбрать устройство](command:adbPanel.selectDevice)" }
+    ],
+    "commands": [
+      { "command": "adbPanel.refreshDevices", "title": "ADB: Обновить устройства", "icon": "$(refresh)" },
+      { "command": "adbPanel.selectDevice", "title": "ADB: Выбрать устройство" },
+      { "command": "adbPanel.connect", "title": "ADB: Подключить по сети", "icon": "$(plug)" },
+      { "command": "adbPanel.pair", "title": "ADB: Сопряжение по коду" },
+      { "command": "adbPanel.usbTcp", "title": "ADB: Включить TCP 5555 через USB" },
+      { "command": "adbPanel.usbMode", "title": "ADB: Вернуть USB-режим" },
+      { "command": "adbPanel.disconnect", "title": "ADB: Отключить сетевое соединение" },
+      { "command": "adbPanel.connectionHelp", "title": "ADB: Помощь с подключением" },
+      { "command": "adbPanel.configureAdb", "title": "ADB: Указать путь к adb.exe" },
+      { "command": "adbPanel.refreshApps", "title": "ADB: Загрузить / обновить приложения", "icon": "$(refresh)" },
+      { "command": "adbPanel.filterApps", "title": "ADB: Найти / отфильтровать приложения", "icon": "$(filter)" },
+      { "command": "adbPanel.selectUser", "title": "ADB: Выбрать Android-пользователя" },
+      { "command": "adbPanel.appActions", "title": "ADB: Действия с приложением" },
+      { "command": "adbPanel.installApk", "title": "ADB: Установить APK", "icon": "$(add)" },
+      { "command": "adbPanel.exportApps", "title": "ADB: Экспорт списка приложений" },
+      { "command": "adbPanel.displayInfo", "title": "ADB: Параметры экрана" },
+      { "command": "adbPanel.displayChange", "title": "ADB: Изменить / проверить разрешение и DPI" },
+      { "command": "adbPanel.displayReset", "title": "ADB: Сбросить разрешение и DPI" },
+      { "command": "adbPanel.displayRestore", "title": "ADB: Восстановить прежние параметры экрана" },
+      { "command": "adbPanel.screenshot", "title": "ADB: Сделать скриншот" },
+      { "command": "adbPanel.diagnostics", "title": "ADB: Собрать диагностику" },
+      { "command": "adbPanel.bugreport", "title": "ADB: Сохранить bugreport" },
+      { "command": "adbPanel.logcat", "title": "ADB: Запустить logcat" },
+      { "command": "adbPanel.stopLogcat", "title": "ADB: Остановить logcat", "icon": "$(debug-stop)" },
+      { "command": "adbPanel.shell", "title": "ADB: Выполнить shell-команду" },
+      { "command": "adbPanel.searchCatalog", "title": "ADB: Поиск по каталогу команд", "icon": "$(search)" },
+      { "command": "adbPanel.catalogAction", "title": "ADB: Открыть команду" },
+      { "command": "adbPanel.addCustom", "title": "ADB: Добавить свою команду", "icon": "$(add)" },
+      { "command": "adbPanel.editCustom", "title": "ADB: Редактировать свои команды" },
+      { "command": "adbPanel.showOutput", "title": "ADB: Показать журнал" },
+      { "command": "adbPanel.openGuide", "title": "ADB: Открыть справочник команд" },
+      { "command": "adbPanel.refreshFiles", "title": "ADB: Обновить файлы", "icon": "$(refresh)" },
+      { "command": "adbPanel.fileRoot", "title": "ADB: Открыть каталог панели", "icon": "$(folder-opened)" },
+      { "command": "adbPanel.filePull", "title": "ADB: Скачать файл / каталог" },
+      { "command": "adbPanel.filePush", "title": "ADB: Загрузить файл в каталог", "icon": "$(cloud-upload)" },
+      { "command": "adbPanel.fileMkdir", "title": "ADB: Создать каталог" }
+      ,{ "command": "adbPanel.resolutionStart", "title": "ADB: Диагностика 4K → Full HD — начать", "icon": "$(record)" }
+      ,{ "command": "adbPanel.resolutionCapture", "title": "ADB: Снять этап 4K / Full HD" }
+      ,{ "command": "adbPanel.resolutionMark", "title": "ADB: Отметить переключение / появление таблицы", "icon": "$(bookmark)" }
+      ,{ "command": "adbPanel.resolutionObserve", "title": "ADB: Наблюдения — матрица и скриншот" }
+      ,{ "command": "adbPanel.resolutionPhoto", "title": "ADB: Приложить фото физической матрицы" }
+      ,{ "command": "adbPanel.resolutionCompare", "title": "ADB: Сравнить дампы 4K ↔ Full HD", "icon": "$(diff)" }
+      ,{ "command": "adbPanel.resolutionFinish", "title": "ADB: Завершить диагностику и сохранить ZIP", "icon": "$(debug-stop)" }
+      ,{ "command": "adbPanel.resolutionOpenReport", "title": "ADB: Открыть сравнительный отчёт" }
+      ,{ "command": "adbPanel.resolutionOpenSession", "title": "ADB: Открыть сохранённую диагностическую сессию", "icon": "$(folder-opened)" }
+      ,{ "command": "adbPanel.resolutionExport", "title": "ADB: Экспортировать диагностическую сессию в ZIP" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "adbPanel.connect", "when": "view == adbPanel.devices", "group": "navigation@1" },
+        { "command": "adbPanel.refreshDevices", "when": "view == adbPanel.devices", "group": "navigation@2" },
+        { "command": "adbPanel.pair", "when": "view == adbPanel.devices", "group": "1_connection@1" },
+        { "command": "adbPanel.usbTcp", "when": "view == adbPanel.devices", "group": "1_connection@2" },
+        { "command": "adbPanel.configureAdb", "when": "view == adbPanel.devices", "group": "2_setup@1" },
+        { "command": "adbPanel.connectionHelp", "when": "view == adbPanel.devices", "group": "2_setup@2" },
+        { "command": "adbPanel.installApk", "when": "view == adbPanel.apps", "group": "navigation@1" },
+        { "command": "adbPanel.filterApps", "when": "view == adbPanel.apps", "group": "navigation@2" },
+        { "command": "adbPanel.refreshApps", "when": "view == adbPanel.apps", "group": "navigation@3" },
+        { "command": "adbPanel.selectUser", "when": "view == adbPanel.apps", "group": "1_apps@1" },
+        { "command": "adbPanel.exportApps", "when": "view == adbPanel.apps", "group": "1_apps@2" },
+        { "command": "adbPanel.searchCatalog", "when": "view == adbPanel.catalog", "group": "navigation@1" },
+        { "command": "adbPanel.addCustom", "when": "view == adbPanel.catalog", "group": "navigation@2" },
+        { "command": "adbPanel.editCustom", "when": "view == adbPanel.catalog", "group": "1_custom@1" },
+        { "command": "adbPanel.openGuide", "when": "view == adbPanel.catalog", "group": "2_help@1" },
+        { "command": "adbPanel.fileRoot", "when": "view == adbPanel.files", "group": "navigation@1" },
+        { "command": "adbPanel.refreshFiles", "when": "view == adbPanel.files", "group": "navigation@2" }
+        ,{ "command": "adbPanel.resolutionStart", "when": "view == adbPanel.resolution", "group": "navigation@1" }
+        ,{ "command": "adbPanel.resolutionMark", "when": "view == adbPanel.resolution", "group": "navigation@2" }
+        ,{ "command": "adbPanel.resolutionCompare", "when": "view == adbPanel.resolution", "group": "navigation@3" }
+      ],
+      "view/item/context": [
+        { "command": "adbPanel.disconnect", "when": "view == adbPanel.devices && viewItem == adbNetworkDevice", "group": "1_connection" },
+        { "command": "adbPanel.usbMode", "when": "view == adbPanel.devices && viewItem == adbNetworkDevice", "group": "1_connection" },
+        { "command": "adbPanel.filePull", "when": "view == adbPanel.files && viewItem =~ /^adbRemote/", "group": "1_transfer@1" },
+        { "command": "adbPanel.filePush", "when": "view == adbPanel.files && viewItem == adbRemoteDirectory", "group": "1_transfer@2" },
+        { "command": "adbPanel.fileMkdir", "when": "view == adbPanel.files && viewItem == adbRemoteDirectory", "group": "2_files@1" }
+      ]
+    },
+    "configuration": {
+      "title": "ADB Panel Studio",
+      "properties": {
+        "adbPanel.adbPath": { "type": "string", "default": "adb", "scope": "application", "description": "Путь к adb.exe. Значение adb включает поиск в PATH, C:\\ADB и Android SDK." },
+        "adbPanel.refreshSeconds": { "type": "number", "default": 5, "minimum": 0, "maximum": 300, "description": "Интервал обновления списка устройств; 0 отключает автообновление." },
+        "adbPanel.timeoutSeconds": { "type": "number", "default": 30, "minimum": 3, "maximum": 600, "description": "Тайм-аут обычной ADB-команды." },
+        "adbPanel.showOutputOnRun": { "type": "boolean", "default": true, "description": "Показывать вывод при запуске команды каталога." },
+        "adbPanel.customCommandsPath": { "type": "string", "default": "", "scope": "application", "description": "Необязательный путь к JSON со своими командами. Пустое значение использует профиль расширения." },
+        "adbPanel.resolutionAmlogicProbes": { "type": "string", "enum": ["auto", "yes", "no"], "default": "auto", "description": "Дополнительное чтение LCD/Amlogic: auto — при признаках Amlogic/Meson в getprop, yes — по известной оператору платформе, no — пропустить." }
+      }
+    },
+    "jsonValidation": [{ "fileMatch": "*adb-panel-commands.json", "url": "./schemas/commands.schema.json" }]
+  }
+}

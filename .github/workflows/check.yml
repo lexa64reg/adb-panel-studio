@@ -1,0 +1,22 @@
+name: Test and package
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node.js version
+        run: node --version
+      - name: Core and resolution diagnostics tests
+        run: node --test test/core.test.js test/resolution.test.js
+      - name: Build offline VSIX
+        run: python tools/package.py --output dist/adb-panel-studio-0.2.0.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adb-panel-studio-${{ matrix.os }}
+          path: dist/*.vsix

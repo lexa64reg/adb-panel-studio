@@ -1,0 +1,85 @@
+ANDROID-ПАНЕЛЬ 4K / ADB: БЫСТРЫЙ СТАРТ
+
+Это справочник примеров, а не файл для выполнения целиком.
+Полная инструкция, ограничения и дополнительные команды: README_RU.md.
+Примеры com.example.player и IP замените на свои.
+
+1. ПОДГОТОВКА — PowerShell в распакованной папке
+
+   Если adb не в PATH:
+   $env:Path = 'C:\ADB;' + $env:Path
+
+   adb version
+   adb devices -l
+
+   На панели: включить отладку по USB, принять RSA-запрос.
+   Для работы скриптов при блокировке локальной политикой:
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+2. СЕТЬ ЧЕРЕЗ USB
+
+   adb -d shell ip -4 addr
+   adb -d tcpip 5555
+   adb connect 192.168.1.50:5555
+   $S = '192.168.1.50:5555'
+
+   Для работы по USB вместо этого присвойте $S серийный ID из adb devices.
+   Для режима с сопряжением Android 11+/TV 13+:
+   adb pair IP:ПОРТ_СОПРЯЖЕНИЯ
+   adb connect IP:ПОРТ_ПОДКЛЮЧЕНИЯ
+   Порты возьмите из меню панели; они обычно разные.
+
+3. ЭКРАН
+
+   .\Panel-Display.ps1 -Action Info -Serial $S
+   .\Panel-Display.ps1 -Action Save -Serial $S -StatePath '.\original-display.json'
+
+   Проверка Full HD на 30 секунд с возвратом предыдущих значений:
+   .\Panel-Display.ps1 -Action Test -Serial $S -Size 1920x1080 -Density 160 -Seconds 30
+
+   Применение UHD 4K с примером DPI:
+   .\Panel-Display.ps1 -Action Apply -Serial $S -Size 3840x2160 -Density 320
+
+   Возврат своего снимка:
+   .\Panel-Display.ps1 -Action Restore -Serial $S -StatePath '.\original-display.json'
+
+   Сброс size/density к значениям прошивки:
+   adb -s $S shell wm size reset
+   adb -s $S shell wm density reset
+
+   В стандартном Android wm size/density сохраняются после reboot.
+   Test возвращает старые значения по таймеру на ПК: не закрывайте окно,
+   не отключайте ADB и не перезагружайте панель во время проверки.
+   wm size меняет логический размер Android; физический HDMI-режим может остаться прежним.
+   Снимки относятся только к size/density основного дисплея и текущему пользователю.
+
+4. ПРИЛОЖЕНИЯ
+
+   Полный список текущего пользователя в CSV/JSON:
+   .\Export-Apps.ps1 -Serial $S
+
+   Дополнительно версии и дампы каждого пакета:
+   .\Export-Apps.ps1 -Serial $S -Detailed
+
+   Установка/обновление:
+   adb -s $S install -r 'C:\APK\player.apk'
+
+   Запуск по пакету / TV / точной активности:
+   .\Start-PanelApp.ps1 -Serial $S -Package 'com.example.player'
+   .\Start-PanelApp.ps1 -Serial $S -Package 'com.example.player' -PreferTv
+   .\Start-PanelApp.ps1 -Serial $S -Component 'com.example.player/.MainActivity'
+
+   Удаление приложения и его данных:
+   adb -s $S uninstall com.example.player
+
+5. ДИАГНОСТИКА
+
+   .\Collect-PanelInfo.ps1 -Serial $S -Screenshot
+   Для большого штатного отчёта добавьте -Bugreport.
+   Результаты по умолчанию в records рядом со скриптами.
+   Перед передачей отчёта учтите наличие сетевых адресов и идентификаторов.
+
+Все .ps1 держите рядом с Common.ps1.
+Если adb не в PATH, у любого скрипта есть -AdbPath 'C:\ADB\adb.exe'.
+При одном готовом ADB-устройстве -Serial можно опустить.
+Скрипты проверены локально с имитатором, без реальной панели.
