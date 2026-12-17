@@ -1,8 +1,8 @@
 {
   "name": "adb-panel-studio",
   "displayName": "ADB Panel Studio",
-  "description": "Диагностика перехода 4K → Full HD, непрерывные логи, сравнение дампов, приложения и каталог ADB на русском.",
-  "version": "0.2.0",
+  "description": "ADB для Android-панелей: браузер, Wi-Fi и Ethernet, диагностика 4K → Full HD, приложения и каталог команд на русском.",
+  "version": "0.3.0",
   "publisher": "lexa-local",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/lexa64reg/adb-panel-studio.git" },
@@ -12,7 +12,7 @@
   "keywords": ["adb", "android", "4k", "panel", "russian"],
   "main": "./src/extension.js",
   "extensionKind": ["ui"],
-  "activationEvents": ["onView:adbPanel.devices", "onView:adbPanel.resolution", "onView:adbPanel.actions", "onView:adbPanel.apps", "onView:adbPanel.files", "onView:adbPanel.catalog"],
+  "activationEvents": ["onView:adbPanel.devices", "onView:adbPanel.resolution", "onView:adbPanel.network", "onView:adbPanel.actions", "onView:adbPanel.apps", "onView:adbPanel.files", "onView:adbPanel.catalog"],
   "capabilities": { "virtualWorkspaces": true, "untrustedWorkspaces": { "supported": true } },
   "scripts": { "test": "node --test test/*.test.js", "package": "python tools/package.py" },
   "contributes": {
@@ -20,6 +20,7 @@
     "views": { "adbPanel": [
       { "id": "adbPanel.devices", "name": "Устройства" },
       { "id": "adbPanel.resolution", "name": "Диагностика 4K → Full HD" },
+      { "id": "adbPanel.network", "name": "Сеть и браузер" },
       { "id": "adbPanel.actions", "name": "Управление" },
       { "id": "adbPanel.apps", "name": "Приложения" },
       { "id": "adbPanel.files", "name": "Файлы панели" },
@@ -76,7 +77,19 @@
       ,{ "command": "adbPanel.resolutionFinish", "title": "ADB: Завершить диагностику и сохранить ZIP", "icon": "$(debug-stop)" }
       ,{ "command": "adbPanel.resolutionOpenReport", "title": "ADB: Открыть сравнительный отчёт" }
       ,{ "command": "adbPanel.resolutionOpenSession", "title": "ADB: Открыть сохранённую диагностическую сессию", "icon": "$(folder-opened)" }
-      ,{ "command": "adbPanel.resolutionExport", "title": "ADB: Экспортировать диагностическую сессию в ZIP" }
+      ,{ "command": "adbPanel.resolutionExport", "title": "ADB: Экспортировать диагностическую сессию в ZIP" },
+      { "command": "adbPanel.networkOpenUrl", "title": "ADB: Открыть ссылку на панели", "icon": "$(link-external)" },
+      { "command": "adbPanel.networkChooseBrowser", "title": "ADB: Открыть ссылку в выбранном браузере панели" },
+      { "command": "adbPanel.networkOpenPcUrl", "title": "ADB: Открыть ссылку в браузере компьютера" },
+      { "command": "adbPanel.networkWifiConnect", "title": "ADB: Подключить к Wi-Fi", "icon": "$(plug)" },
+      { "command": "adbPanel.networkWifiScan", "title": "ADB: Найти Wi-Fi сети", "icon": "$(search)" },
+      { "command": "adbPanel.networkWifiToggle", "title": "ADB: Включить или выключить Wi-Fi" },
+      { "command": "adbPanel.networkWifiInfo", "title": "ADB: Показать состояние Wi-Fi" },
+      { "command": "adbPanel.networkWifiSettings", "title": "ADB: Открыть настройки Wi-Fi панели" },
+      { "command": "adbPanel.networkLanConfigure", "title": "ADB: Настроить LAN (DHCP или статический IP)", "icon": "$(edit)" },
+      { "command": "adbPanel.networkLanRestore", "title": "ADB: Восстановить прежние параметры LAN" },
+      { "command": "adbPanel.networkLanInfo", "title": "ADB: Показать адреса, маршруты и DNS LAN" },
+      { "command": "adbPanel.networkLanSettings", "title": "ADB: Открыть настройки Ethernet панели" }
     ],
     "menus": {
       "view/title": [
@@ -100,6 +113,9 @@
         ,{ "command": "adbPanel.resolutionStart", "when": "view == adbPanel.resolution", "group": "navigation@1" }
         ,{ "command": "adbPanel.resolutionMark", "when": "view == adbPanel.resolution", "group": "navigation@2" }
         ,{ "command": "adbPanel.resolutionCompare", "when": "view == adbPanel.resolution", "group": "navigation@3" }
+        ,{ "command": "adbPanel.networkOpenUrl", "when": "view == adbPanel.network", "group": "navigation@1" }
+        ,{ "command": "adbPanel.networkWifiConnect", "when": "view == adbPanel.network", "group": "navigation@2" }
+        ,{ "command": "adbPanel.networkLanConfigure", "when": "view == adbPanel.network", "group": "navigation@3" }
       ],
       "view/item/context": [
         { "command": "adbPanel.disconnect", "when": "view == adbPanel.devices && viewItem == adbNetworkDevice", "group": "1_connection" },
@@ -117,7 +133,8 @@
         "adbPanel.timeoutSeconds": { "type": "number", "default": 30, "minimum": 3, "maximum": 600, "description": "Тайм-аут обычной ADB-команды." },
         "adbPanel.showOutputOnRun": { "type": "boolean", "default": true, "description": "Показывать вывод при запуске команды каталога." },
         "adbPanel.customCommandsPath": { "type": "string", "default": "", "scope": "application", "description": "Необязательный путь к JSON со своими командами. Пустое значение использует профиль расширения." },
-        "adbPanel.resolutionAmlogicProbes": { "type": "string", "enum": ["auto", "yes", "no"], "default": "auto", "description": "Дополнительное чтение LCD/Amlogic: auto — при признаках Amlogic/Meson в getprop, yes — по известной оператору платформе, no — пропустить." }
+        "adbPanel.resolutionAmlogicProbes": { "type": "string", "enum": ["auto", "yes", "no"], "default": "auto", "description": "Дополнительное чтение LCD/Amlogic: auto — при признаках Amlogic/Meson в getprop, yes — по известной оператору платформе, no — пропустить." },
+        "adbPanel.ethernetSettingsComponent": { "type": "string", "default": "", "scope": "application", "description": "Необязательный экспортируемый компонент Ethernet-настроек OEM: пакет/.Activity. Пустое значение использует обычное сетевое меню Android." }
       }
     },
     "jsonValidation": [{ "fileMatch": "*adb-panel-commands.json", "url": "./schemas/commands.schema.json" }]

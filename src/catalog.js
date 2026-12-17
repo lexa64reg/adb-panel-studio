@@ -14,6 +14,21 @@ const param = (key, label, value = '', pattern) => ({ key, label, default: value
 const pkg = param('package', 'Идентификатор приложения, например com.example.player', '', '^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*$');
 
 for (const [id, title, command, description] of [
+  ['url', 'Открыть ссылку в браузере панели', 'networkOpenUrl', 'HTTP/HTTPS, включая адреса локальной сети. URL передаётся Android через ACTION_VIEW.'],
+  ['browser', 'Выбрать браузер Android для ссылки', 'networkChooseBrowser', 'Предлагает приложения, которые умеют открывать обычные веб-ссылки.'],
+  ['url-pc', 'Открыть ссылку в браузере компьютера', 'networkOpenPcUrl', 'Использует браузер компьютера по умолчанию. ADB не требуется.'],
+  ['wifi-connect', 'Подключить панель к Wi‑Fi', 'networkWifiConnect', 'Выбор SSID, тип защиты, ввод пароля; при наличии штатного cmd wifi connect-network.'],
+  ['wifi-scan', 'Найти Wi‑Fi-сети рядом с панелью', 'networkWifiScan', 'Запрашивает сканирование и показывает последние доступные результаты.'],
+  ['wifi-enable', 'Включить или выключить Wi‑Fi', 'networkWifiToggle', 'Переключает Wi‑Fi и проверяет состояние, если ADB сохранился.'],
+  ['wifi-info', 'Сведения Wi‑Fi и сохранённые сети', 'networkWifiInfo', 'Состояние, сетевые интерфейсы, адреса и маршруты.'],
+  ['wifi-settings', 'Открыть меню Wi‑Fi на панели', 'networkWifiSettings', 'Подходит в том числе для корпоративных и иных сетей, требующих экранных настроек.'],
+  ['lan-configure', 'Настроить Ethernet: DHCP или статический IPv4', 'networkLanConfigure', 'IPv4, маска/префикс, шлюз, DNS; прямое применение требует доступа к службе Ethernet.'],
+  ['lan-restore', 'Восстановить настройки LAN', 'networkLanRestore', 'Использует снимок, созданный перед прежним изменением этого интерфейса.'],
+  ['lan-info', 'Сведения Ethernet: адреса, маршруты, DNS', 'networkLanInfo', 'Состояние интерфейсов, LinkProperties и дамп службы Ethernet.'],
+  ['lan-settings', 'Открыть сетевые настройки Ethernet', 'networkLanSettings', 'Открывает страницу Ethernet при поддержке прошивкой либо общее сетевое меню.']
+]) action('network-action-' + id, 'Сеть и браузер', title, 'adbPanel.' + command, description);
+
+for (const [id, title, command, description] of [
   ['start', 'Начать диагностику перехода 4K → Full HD', 'resolutionStart', 'Панель должна быть в рабочем 4K. Запускает logcat/dmesg в файлы и снимает исходное состояние, не переключая режим.'],
   ['capture', 'Снять текущее состояние рабочего / проблемного режима', 'resolutionCapture', 'Скриншот, Display/SurfaceFlinger, dmesg, framebuffer, DRM и доступные данные драйвера.'],
   ['compare', 'Сравнить дампы 4K ↔ Full HD', 'resolutionCompare', 'Открывает настоящее сравнение исходных TXT средствами VS Code.'],

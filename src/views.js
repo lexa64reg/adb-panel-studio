@@ -6,7 +6,7 @@ class Tree {
   refresh() { this.emitter.fire(); }
   dispose() { this.emitter.dispose(); }
   getTreeItem(node) {
-    const item = new vscode.TreeItem(node.label, node.children || node.directory ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+    const item = new vscode.TreeItem(node.label, node.children || node.directory ? (node.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed) : vscode.TreeItemCollapsibleState.None);
     item.id = node.id;
     item.description = node.description;
     item.tooltip = node.tooltip;
@@ -64,6 +64,23 @@ class ResolutionView extends Tree {
     return rows;
   }
 }
+class NetworkView extends Tree {
+  getChildren(node) {
+    if (node) return node.children || [];
+    const group = (id, label, icon, rows) => ({ id, label, icon, expanded: true, children: rows.map(([name, title, symbol]) => ({ id: name, label: title, icon: symbol, command: { command: 'adbPanel.' + name, title } })) });
+    return [
+      group('network-browser', 'Ссылки', 'globe', [
+        ['networkOpenUrl', 'Открыть ссылку на панели', 'link-external'], ['networkChooseBrowser', 'Выбрать браузер на панели', 'browser'],
+        ['networkOpenPcUrl', 'Открыть ссылку на ПК', 'device-desktop']]),
+      group('network-wifi', 'Wi‑Fi', 'radio-tower', [
+        ['networkWifiConnect', 'Подключить к Wi‑Fi', 'plug'], ['networkWifiScan', 'Найти сети', 'search'], ['networkWifiToggle', 'Включить / выключить Wi‑Fi', 'debug-disconnect'],
+        ['networkWifiInfo', 'Состояние и сохранённые сети', 'info'], ['networkWifiSettings', 'Открыть настройки Wi‑Fi панели', 'settings-gear']]),
+      group('network-lan', 'Ethernet / LAN', 'circuit-board', [
+        ['networkLanConfigure', 'Настроить DHCP / статический IP', 'edit'], ['networkLanInfo', 'Адреса, маршруты и DNS', 'info'],
+        ['networkLanRestore', 'Восстановить прежние параметры', 'history'], ['networkLanSettings', 'Открыть настройки Ethernet панели', 'settings-gear']])
+    ];
+  }
+}
 class AppsView extends Tree {
   constructor(state) { super(); this.state = state; }
   getChildren() {
@@ -112,4 +129,4 @@ class FilesView extends Tree {
     }
   }
 }
-module.exports = { DevicesView, ActionsView, ResolutionView, AppsView, CatalogView, FilesView };
+module.exports = { DevicesView, ActionsView, ResolutionView, NetworkView, AppsView, CatalogView, FilesView };

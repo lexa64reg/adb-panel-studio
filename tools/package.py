@@ -7,6 +7,7 @@ No marketplace publishing or installation is performed.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -16,6 +17,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 def build(root: Path, destination: Path) -> Path:
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
     assert (root / manifest["main"]).is_file(), "Missing extension entry point"
+    helper = root / "assets" / "ethernet-helper.dex"
+    digest = (helper.parent / (helper.name + ".sha256")).read_text(encoding="ascii").split()[0]
+    if hashlib.sha256(helper.read_bytes()).hexdigest() != digest:
+        raise ValueError("Ethernet helper checksum does not match; rebuild it with tools/build_ethernet.py")
     ns = "http://schemas.microsoft.com/developer/vsx-schema/2011"
     ET.register_namespace("", ns)
     element = lambda tag: f"{{{ns}}}{tag}"
@@ -48,7 +53,7 @@ def build(root: Path, destination: Path) -> Path:
 
     content_ns = "http://schemas.openxmlformats.org/package/2006/content-types"
     content = ET.Element("Types", {"xmlns": content_ns})
-    for extension, mime in {"json": "application/json", "js": "application/javascript", "md": "text/markdown", "svg": "image/svg+xml", "txt": "text/plain", "ps1": "text/plain", "vsixmanifest": "text/xml"}.items():
+    for extension, mime in {"json": "application/json", "js": "application/javascript", "md": "text/markdown", "svg": "image/svg+xml", "txt": "text/plain", "ps1": "text/plain", "dex": "application/octet-stream", "sha256": "text/plain", "vsixmanifest": "text/xml"}.items():
         ET.SubElement(content, "Default", {"Extension": extension, "ContentType": mime})
     content_xml = ET.tostring(content, encoding="utf-8", xml_declaration=True)
     files = [p for p in root.rglob("*") if p.is_file() and p.relative_to(root).parts[0] in {"src", "assets", "schemas", "companion", "docs"}]

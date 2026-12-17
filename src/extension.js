@@ -9,8 +9,10 @@ const { parseDevices, normalizeSnapshot, validateSize, validateDensity, remotePa
 const { PanelService } = require('./panel');
 const { SnapshotStore } = require('./store');
 const { ResolutionSession, STAGES } = require('./resolution');
+const { NetworkService } = require('./network');
+const { networkHandlers } = require('./network-ui');
 const { entries, docs, validateCustomFile, interpolateArgs } = require('./catalog');
-const { DevicesView, ActionsView, ResolutionView, AppsView, CatalogView, FilesView } = require('./views');
+const { DevicesView, ActionsView, ResolutionView, NetworkView, AppsView, CatalogView, FilesView } = require('./views');
 let live;
 
 async function activate(context) {
@@ -22,6 +24,10 @@ async function activate(context) {
   const client = new AdbClient({ executable: resolveAdb(configuration().get('adbPath', 'adb')), timeoutMs: configuration().get('timeoutSeconds', 30) * 1000, onCommand: line => log('> ' + line) });
   const store = new SnapshotStore(context.globalStorageUri.fsPath);
   const service = new PanelService(client, store);
+  const network = new NetworkService(client, {
+    helperPath: vscode.Uri.joinPath(context.extensionUri, 'assets', 'ethernet-helper.dex').fsPath,
+    snapshotDirectory: path.join(context.globalStorageUri.fsPath, 'ethernet-snapshots')
+  });
   const state = {
     devices: [], serial: context.globalState.get('serial', ''), apps: [], appsLoaded: false,
     userId: null, preferredUser: null, appFilter: { text: '', kind: 'all' }, fileRoot: context.globalState.get('fileRoot', '/sdcard'),
@@ -30,14 +36,15 @@ async function activate(context) {
   };
   const devicesView = new DevicesView(state), actionsView = new ActionsView(), appsView = new AppsView(state), catalogView = new CatalogView(state);
   const resolutionView = new ResolutionView(state);
+  const networkView = new NetworkView();
   const filesView = new FilesView(state, service, error => log('Файлы: ' + error.message));
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 45);
   status.command = 'adbPanel.selectDevice';
   const appsTree = vscode.window.createTreeView('adbPanel.apps', { treeDataProvider: appsView, showCollapseAll: false });
-  for (const [id, provider] of [['adbPanel.devices', devicesView], ['adbPanel.resolution', resolutionView], ['adbPanel.actions', actionsView], ['adbPanel.files', filesView], ['adbPanel.catalog', catalogView]]) {
+  for (const [id, provider] of [['adbPanel.devices', devicesView], ['adbPanel.resolution', resolutionView], ['adbPanel.network', networkView], ['adbPanel.actions', actionsView], ['adbPanel.files', filesView], ['adbPanel.catalog', catalogView]]) {
     context.subscriptions.push(vscode.window.registerTreeDataProvider(id, provider));
   }
-  context.subscriptions.push(output, status, appsTree, devicesView, actionsView, resolutionView, appsView, filesView, catalogView);
+  context.subscriptions.push(output, status, appsTree, devicesView, actionsView, resolutionView, networkView, appsView, filesView, catalogView);
 
   function updateStatus() {
     const selected = state.devices.find(d => d.serial === state.serial && d.state === 'device');
@@ -621,6 +628,7 @@ async function activate(context) {
     return resolutionOpenReport();
   }
   const handlers = {
+    ...networkHandlers({ network, requireDevice, androidUser, state, showText, log, configuration, input, validator, confirm, refreshDevices }),
     refreshDevices: () => refreshDevices(true), selectDevice: chooseDevice, connect, pair, usbTcp, configureAdb, connectionHelp,
     usbMode: async node => { const serial = node?.serial || await requireDevice(); if (serial) { showResult(await client.run(['usb'], { serial })); await refreshDevices(); } },
     disconnect: async node => { const serial = node?.serial || await requireDevice(); if (serial) { if (!serial.includes(':') && !serial.includes('_adb-tls-')) throw new Error('Это USB-транспорт. Для отключения отсоедините кабель.'); showResult(await client.run(['disconnect', serial])); await refreshDevices(); } },
@@ -659,7 +667,7 @@ async function activate(context) {
     const pending = Object.values(await store.pending());
     if (pending.length) vscode.window.showWarningMessage(`Есть незавершённых тестов экрана: ${pending.length}. Снимки сохранены.`, 'Восстановить экран').then(action => { if (action) void vscode.commands.executeCommand('adbPanel.displayRestore'); });
   } catch (error) { log('Проверка сохранённых тестов: ' + error.message); }
-  live = { client, service, store, state, refreshDevices, loadApps, runEntry, handlers, stopLogcat, output, context };
+  live = { client, service, network, store, state, refreshDevices, loadApps, runEntry, handlers, stopLogcat, output, context };
   return live;
 }
 async function deactivate() {

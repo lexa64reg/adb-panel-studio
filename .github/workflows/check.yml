@@ -10,12 +10,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Node.js version
-        run: node --version
-      - name: Core and resolution diagnostics tests
-        run: node --test test/core.test.js test/resolution.test.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Extension tests
+        run: node --test test/core.test.js test/resolution.test.js test/network.test.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android Ethernet bridge fixtures
+        run: python test/bridge/test_bridge.py
       - name: Build offline VSIX
-        run: python tools/package.py --output dist/adb-panel-studio-0.2.0.vsix
+        run: python tools/package.py --output dist/adb-panel-studio.vsix
       - uses: actions/upload-artifact@v4
         with:
           name: adb-panel-studio-${{ matrix.os }}
