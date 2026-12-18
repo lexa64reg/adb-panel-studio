@@ -69,7 +69,7 @@ public static class MockAdb {
         }
         if (a.Count == 1 && a[0] == "get-state") { Console.WriteLine("device"); return 0; }
         if (a.Count == 3 && a[0] == "pull") { File.WriteAllBytes(a[2], Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlWQAAAAASUVORK5CYII=")); Console.WriteLine("1 file pulled"); return 0; }
-        if (a.Count == 3 && a[0] == "push") { return File.Exists(a[1]) && a[2].StartsWith("/data/local/tmp/adb-panel-lan-") ? 0 : 43; }
+        if (a.Count == 3 && a[0] == "push") { return File.Exists(a[1]) && (a[2].StartsWith("/data/local/tmp/adb-panel-lan-") || a[2].StartsWith("/data/local/tmp/adb-panel-locale-")) ? 0 : 43; }
         if (a.SequenceEqual(new[]{"shell", "-T", "sh"})) {
             var input = Shell(Console.In.ReadToEnd());
             if (!input.SequenceEqual(new[]{"exec", "cmd", "wifi", "connect-network", "Panel Test Wi-Fi", "wpa2", "fixture-wifi-pass&123"})) {
@@ -101,7 +101,20 @@ public static class MockAdb {
             string addr = Get(s, "LanMode", "DHCP") == "STATIC" ? s["LanIp"] + "/" + s["LanPrefix"] : "192.168.10.100/24";
             Console.WriteLine("3: eth0    inet " + addr + " scope global eth0"); return 0;
         }
-        if (a.Count == 3 && a[0] == "chmod" && a[1] == "444" && a[2].StartsWith("/data/local/tmp/adb-panel-lan-")) return 0;
+        if (a.Count == 3 && a[0] == "chmod" && a[1] == "444" && (a[2].StartsWith("/data/local/tmp/adb-panel-lan-") || a[2].StartsWith("/data/local/tmp/adb-panel-locale-"))) return 0;
+        if (a.Count >= 6 && a[0] == "env" && a[1].StartsWith("CLASSPATH=/data/local/tmp/adb-panel-locale-") && a[2] == "app_process" && a[4] == "adbpanel.LocaleCtl") {
+            string current = Get(s, "Locale", "en-US");
+            if (a[5] == "get") { Console.WriteLine("ADB_PANEL_LOCALE OK " + current); return 0; }
+            if (a[5] == "set" && a.Count == 8 && a[6] == current) {
+                s["Locale"] = a[7]; Save(s);
+                Console.WriteLine("ADB_PANEL_LOCALE SUBMITTED"); return 0;
+            }
+            return 43;
+        }
+        if (command == "am get-config") { Console.WriteLine("config: en-rUS-ldltr-sw600dp"); return 0; }
+        if (command == "settings --user 0 get system system_locales") { Console.WriteLine(Get(s, "Locale", "en-US")); return 0; }
+        if (command == "settings get global wifi_always_requested") { Console.WriteLine("null"); return 0; }
+        if (command == "cmd locale help") { Console.WriteLine("cmd: Can't find service: locale"); return 0; }
         if (a.Count >= 6 && a[0] == "env" && a[1].StartsWith("CLASSPATH=/data/local/tmp/adb-panel-lan-") && a[2] == "app_process" && a[4] == "adbpanel.EthernetCtl") return Lan(a.Skip(5).ToList(), s);
         if (command == "logcat -b all -v threadtime") { while (true) { Console.WriteLine("12-16 12:00:00.000  123  123 I Display: mock transition log"); System.Threading.Thread.Sleep(60); } }
         if (command == "dmesg -w" || command == "dmesg") { Console.Error.WriteLine("dmesg: Permission denied"); return 1; }

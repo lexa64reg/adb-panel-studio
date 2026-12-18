@@ -17,10 +17,11 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 def build(root: Path, destination: Path) -> Path:
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
     assert (root / manifest["main"]).is_file(), "Missing extension entry point"
-    helper = root / "assets" / "ethernet-helper.dex"
-    digest = (helper.parent / (helper.name + ".sha256")).read_text(encoding="ascii").split()[0]
-    if hashlib.sha256(helper.read_bytes()).hexdigest() != digest:
-        raise ValueError("Ethernet helper checksum does not match; rebuild it with tools/build_ethernet.py")
+    for kind in ("ethernet", "locale"):
+        helper = root / "assets" / f"{kind}-helper.dex"
+        digest = (helper.parent / (helper.name + ".sha256")).read_text(encoding="ascii").split()[0]
+        if hashlib.sha256(helper.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{kind} helper checksum does not match; rebuild it with tools/build_{kind}.py")
     ns = "http://schemas.microsoft.com/developer/vsx-schema/2011"
     ET.register_namespace("", ns)
     element = lambda tag: f"{{{ns}}}{tag}"

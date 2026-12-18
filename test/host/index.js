@@ -17,9 +17,24 @@ async function run() {
   const registered = await vscode.commands.getCommands(true);
   check(declared.every(c => registered.includes(c)), 'All manifest commands are registered (' + declared.length + ')');
   check(api.state.devices.length === 1 && api.state.serial === 'MOCK_SERIAL', 'Device discovery selects the single mock transport');
-  check(api.state.catalog.filter(c => !c.custom).length === 169, '169 built-in catalog entries are loaded');
+  check(api.state.catalog.filter(c => !c.custom).length === 199, '199 built-in catalog entries are loaded');
   await vscode.commands.executeCommand('workbench.view.extension.adbPanel');
   check(true, 'Activity-bar container and native tree views open');
+  await vscode.commands.executeCommand('adbPanel.catalog.focus');
+  const entry = id => api.state.catalog.find(c => c.id === id);
+  check(entry('locale-change').access === 'systemLocale' && entry('locale-app-get').access === 'appLocale' &&
+    entry('network-wifi-request-on').access === 'global', 'Locale, application and Wi-Fi commands expose access limitations');
+  const wifiRequest = await api.runEntry(entry('network-wifi-request'));
+  check(wifiRequest.text.trim() === 'null', 'Wi-Fi request before an override is distinguishable from zero');
+  await vscode.commands.executeCommand('adbPanel.localeInfo');
+  const localeReport = vscode.window.activeTextEditor?.document.getText() || '';
+  check(localeReport.includes('en-rUS') && localeReport.includes('en-US') && localeReport.includes("Can't find service: locale"),
+    'Locale report shows the current configuration even without the app locale service');
+  const backups = [];
+  const changed = await api.locales.change('MOCK_SERIAL', 0, () => 'ru-RU,en-GB', old => backups.push(old));
+  check(changed.state === 'verified' && changed.current === 'ru-RU,en-GB' && backups[0] === 'en-US', 'Installed locale helper saves the previous language and verifies changes via mock ADB');
+  const reverted = await api.locales.change('MOCK_SERIAL', 0, () => backups[0], old => backups.push(old));
+  check(reverted.state === 'verified' && reverted.current === 'en-US', 'Mock Android restores the original locale list');
   const apps = await api.loadApps();
   check(apps.length === 3 && apps.some(a => a.disabled) && apps.some(a => a.system), 'App view loads complete classified package list');
   check(apps.every(a => a.serial === 'MOCK_SERIAL' && a.userId === 0), 'App actions retain Android user and transport identity');
@@ -33,6 +48,12 @@ async function run() {
   const oldClipboard = await vscode.env.clipboard.readText();
   const devices = api.state.devices, serial = api.state.serial;
   try {
+    await api.runEntry(entry('locale-app-get'), true, apps[0]);
+    const appCommand = await vscode.env.clipboard.readText();
+    check(appCommand.includes('get-app-locales') && appCommand.includes(apps[0].package) && appCommand.includes('--user') && !appCommand.includes('current'),
+      'Application locale shortcut uses the package and profile from the app list');
+    await assert.rejects(api.runEntry(entry('locale-app-get'), true, { ...apps[0], serial: 'other' }), /Панель или профиль/);
+    check(await vscode.env.clipboard.readText() === appCommand, 'Stale package selections cannot cross Android transports');
     api.state.devices = []; api.state.serial = '';
     await api.runEntry(api.state.catalog.find(c => c.id === 'display-size'), true);
     check((await vscode.env.clipboard.readText()).includes('SERIAL'), 'Catalog copies a command template without a connected device');

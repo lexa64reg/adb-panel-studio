@@ -124,6 +124,32 @@ adb mdns services
 
 **Порт сопряжения и порт подключения обычно разные.** Здесь не следует автоматически подставлять `5555`. После переподключения к сети порт может измениться. Для выключения выключите «Беспроводную отладку» на панели; для отмены доверия удалите компьютер из списка сопряжённых устройств. Подробности: [официальное руководство](https://developer.android.com/tools/adb#wireless).
 
+### Wi-Fi с подключённым Ethernet
+
+В расширении откройте **Сеть и браузер → Wi-Fi при активном Ethernet**. Подготовьте USB-отладку, так как при смене сети связь может оборваться. Замените `SERIAL` идентификатором устройства.
+
+```powershell
+adb -s SERIAL shell settings get global wifi_always_requested
+adb -s SERIAL shell cmd wifi status
+adb -s SERIAL shell ip -4 addr show wlan0
+```
+
+Запомните исходное значение. Для постоянного запроса Wi-Fi на поддерживаемой прошивке используется `adb -s SERIAL shell settings put global wifi_always_requested 1`. Если раньше было `0`, верните `0`. Если было `null`, удалите ключ командой `adb -s SERIAL shell settings delete global wifi_always_requested`. Для подключения к защищённой сети используйте скрытое поле пароля в расширении. [Пошаговая инструкция](../../docs/NETWORK_RU.md#wi-fi-при-активном-ethernet).
+
+### Язык, страна и локаль
+
+**Не все команды доступны обычному пользователю ADB.** Для смены системной локали нужны дополнительные права. При отказе откройте меню языка. Язык отдельного приложения поддерживается с Android 13. Подставьте имя установленного пакета и номер профиля.
+
+```powershell
+adb -s SERIAL shell am get-current-user
+adb -s SERIAL shell am get-config
+adb -s SERIAL shell settings --user 0 get system system_locales
+adb -s SERIAL shell am start -W --user current -a android.settings.LOCALE_SETTINGS
+adb -s SERIAL shell cmd locale get-app-locales com.example.player --user 0
+```
+
+В расширении откройте **Управление → Язык, страна и локаль**. [Смена региона, язык приложения, часы и возврат прежних настроек](../../docs/LOCALE_RU.md).
+
 ## 4. Информация о панели
 
 ```powershell

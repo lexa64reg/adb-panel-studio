@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
 const { assertShellSuccess, quoteShell } = require('./adb');
 const { parseActivities } = require('./parsers');
+const { withDex } = require('./android-helper');
 
 const VIEW = 'android.intent.action.VIEW';
 const BROWSABLE = 'android.intent.category.BROWSABLE';
@@ -262,7 +263,7 @@ class NetworkService {
   }
   async info(serial, scope) {
     const tasks = [['Интерфейсы и MAC', ['ip', '-o', 'link', 'show']], ['IPv4-адреса', ['ip', '-o', '-4', 'addr', 'show']], ['IPv4-маршруты', ['ip', '-4', 'route', 'show', 'table', 'all']]];
-    if (scope === 'wifi') tasks.unshift(['Состояние Wi‑Fi', ['cmd', 'wifi', 'status']], ['Сохранённые сети (без паролей)', ['cmd', 'wifi', 'list-networks']]);
+    if (scope === 'wifi') tasks.unshift(['Состояние Wi‑Fi', ['cmd', 'wifi', 'status']], ['Wi-Fi при активном Ethernet', ['settings', 'get', 'global', 'wifi_always_requested']], ['Сохранённые сети (без паролей)', ['cmd', 'wifi', 'list-networks']]);
     else tasks.unshift(['Ethernet', ['dumpsys', '-t', '7', 'ethernet']], ['Сети Android: LinkProperties, маршруты и DNS', ['dumpsys', '-t', '7', 'connectivity']]);
     const done = await Promise.allSettled(tasks.map(([, args]) => this.client.shell(serial, args, { allowFailure: true, timeoutMs: 12000 })));
     return tasks.map(([title], i) => title + '\n' + (done[i].status === 'fulfilled' ? done[i].value.text || '(пустой ответ)' : done[i].reason.message)).join('\n\n');
@@ -280,44 +281,37 @@ class NetworkService {
     if (!serial) throw new Error('Выберите панель.');
     if (this.lanBusy.has(serial)) throw new Error('Для этого устройства уже открыта операция Ethernet.');
     this.lanBusy.add(serial);
-    let remote;
     try {
-      if (!this.helperPath || !await exists(this.helperPath)) throw unavailable('Модуль LAN отсутствует в пакете. Установите готовый VSIX либо используйте настройки панели.');
-      const expected = (await fs.readFile(this.helperPath + '.sha256', 'utf8')).trim().split(/\s+/, 1)[0];
-      const binary = await fs.readFile(this.helperPath);
-      if (crypto.createHash('sha256').update(binary).digest('hex') !== expected || binary.toString('ascii', 0, 4) !== 'dex\n') throw unavailable('Повреждён локальный модуль LAN. Заново установите расширение.');
-      remote = '/data/local/tmp/adb-panel-lan-' + crypto.randomBytes(8).toString('hex') + '.dex';
-      await this.client.run(['push', this.helperPath, remote], { serial, timeoutMs: 15000 });
-      assertShellSuccess(await this.client.shell(serial, ['chmod', '444', remote], { timeoutMs: 8000 }));
-      const execute = async (...args) => {
-        const command = ['env', 'CLASSPATH=' + remote, 'app_process', '/system/bin', 'adbpanel.EthernetCtl', ...args];
-        const result = await this.client.shell(serial, useSu ? ['su', '-c', command.map(quoteShell).join(' ')] : command, { allowFailure: true, timeoutMs: 12000 });
-        const line = result.stdout.split(/\r?\n/).find(s => s.startsWith('ADB_PANEL_LAN '));
-        let payload;
-        try { if (line) payload = JSON.parse(line.slice('ADB_PANEL_LAN '.length)); } catch { /* Invalid helper output. */ }
-        if (!payload) throw unavailable(disconnected(result.text) ? 'ADB-соединение потеряно.' : 'Android не запустил системный интерфейс Ethernet с выбранными правами.', disconnected(result.text) ? 'DISCONNECTED' : 'UNAVAILABLE');
-        if (!payload.ok) throw unavailable(payload.error === 'ACCESS' ? 'Системная служба Ethernet отказала в доступе. Используйте настройки панели или уже настроенный su.' : 'Прошивка не поддерживает эту операцию Ethernet: ' + payload.reason, payload.error);
-        if (result.code !== 0) throw unavailable('Не удалось подтвердить ответ службы Ethernet.');
-        return payload;
-      };
-      const handle = {
-        serial, useSu,
-        list: async () => {
-          const info = await execute('list');
-          return { ...info, interfaces: info.interfaces.filter(n => { try { validateInterface(n); return true; } catch { return false; } }) };
-        },
-        read: (iface) => execute('get', validateInterface(iface)),
-        submit: (iface, input) => {
-          const c = ethernetConfig(input); validateInterface(iface);
-          if (c.mode === 'DHCP') return execute('dhcp', iface);
-          const args = ['static', iface, c.ip, String(c.prefix), c.gateway, c.dns.join(',')];
-          if ('domains' in c) args.push(c.domains);
-          return execute(...args);
-        }
-      };
-      return await operation(handle);
+      return await withDex(this.client, serial, this.helperPath, 'lan', async launch => {
+        const execute = async (...args) => {
+          const command = [...launch, 'adbpanel.EthernetCtl', ...args];
+          const result = await this.client.shell(serial, useSu ? ['su', '-c', command.map(quoteShell).join(' ')] : command, { allowFailure: true, timeoutMs: 12000 });
+          const line = result.stdout.split(/\r?\n/).find(s => s.startsWith('ADB_PANEL_LAN '));
+          let payload;
+          try { if (line) payload = JSON.parse(line.slice('ADB_PANEL_LAN '.length)); } catch { /* Invalid helper output. */ }
+          if (!payload) throw unavailable(disconnected(result.text) ? 'ADB-соединение потеряно.' : 'Android не запустил системный интерфейс Ethernet с выбранными правами.', disconnected(result.text) ? 'DISCONNECTED' : 'UNAVAILABLE');
+          if (!payload.ok) throw unavailable(payload.error === 'ACCESS' ? 'Системная служба Ethernet отказала в доступе. Используйте настройки панели или уже настроенный su.' : 'Прошивка не поддерживает эту операцию Ethernet: ' + payload.reason, payload.error);
+          if (result.code !== 0) throw unavailable('Не удалось подтвердить ответ службы Ethernet.');
+          return payload;
+        };
+        const handle = {
+          serial, useSu,
+          list: async () => {
+            const info = await execute('list');
+            return { ...info, interfaces: info.interfaces.filter(n => { try { validateInterface(n); return true; } catch { return false; } }) };
+          },
+          read: (iface) => execute('get', validateInterface(iface)),
+          submit: (iface, input) => {
+            const c = ethernetConfig(input); validateInterface(iface);
+            if (c.mode === 'DHCP') return execute('dhcp', iface);
+            const args = ['static', iface, c.ip, String(c.prefix), c.gateway, c.dns.join(',')];
+            if ('domains' in c) args.push(c.domains);
+            return execute(...args);
+          }
+        };
+        return operation(handle);
+      });
     } finally {
-      try { if (remote) await this.client.shell(serial, ['rm', '-f', remote], { timeoutMs: 5000, allowFailure: true }); } catch { /* Network change can end the ADB connection. */ }
       this.lanBusy.delete(serial);
     }
   }

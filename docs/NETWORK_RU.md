@@ -16,6 +16,48 @@
 
 Пароль вводится в скрытом поле, передаётся через stdin ADB и не сохраняется в истории или журнале расширения. Системные настройки панели нужны, если прошивка блокирует команду или сеть использует WPA Enterprise, сертификаты или вход через веб-страницу.
 
+## Wi-Fi при активном Ethernet
+
+На некоторых Android TV, включая отдельные прошивки NVIDIA Shield, Wi-Fi может оставаться без подключения, пока работает проводная сеть. В журнале иногда встречается `CMD_START_CONNECT but no requests and not connected, bailing`. Это диагностическое сообщение. Сначала проверьте состояние обеих сетей.
+
+Откройте **Сеть и браузер → Wi-Fi при активном Ethernet**. Подготовьте USB-подключение на случай потери сетевой отладки. Дальше `SERIAL` означает выбранную строку устройства из `adb devices -l`, например адрес с портом. Порт 5555 подходит только при включённом классическом ADB TCP/IP на этом порту. При сопряжении используйте фактический порт подключения.
+
+1. Если работаете по сети, подключитесь к текущему адресу Ethernet командой `adb connect IP_LAN:ПОРТ`. Проверьте ключ и запишите исходное значение.
+
+   ```powershell
+   adb -s SERIAL shell settings get global wifi_always_requested
+   adb -s SERIAL shell cmd wifi status
+   ```
+
+2. Включите Wi-Fi. Если он не подключается при работающем Ethernet, выберите **Удерживать Wi-Fi при активном Ethernet**. Расширение покажет старое и новое значения, запросит подтверждение и перечитает ключ. При работе вручную эквивалентные команды выглядят так.
+
+   ```powershell
+   adb -s SERIAL shell cmd wifi set-wifi-enabled enabled
+   adb -s SERIAL shell settings put global wifi_always_requested 1
+   adb -s SERIAL shell settings get global wifi_always_requested
+   ```
+
+3. В **Wi-Fi → Подключить к Wi-Fi** выберите SSID и защиту, введите пароль в скрытом поле. Для WPA2 используется `cmd wifi connect-network <SSID> wpa2 <пароль>`. Вводите пароль в форме расширения, чтобы он не попал в историю терминала.
+4. Проверьте имя подключённой сети и IPv4. В пункте **IPv4 Wi-Fi или другого интерфейса** можно заменить `wlan0` на имя из `ip addr`.
+
+   ```powershell
+   adb -s SERIAL shell cmd wifi status
+   adb -s SERIAL shell ip -4 addr show wlan0
+   adb -s SERIAL shell ip route
+   ```
+
+5. Если с ПК доступен новый адрес и на нём включена отладка, выполните `adb connect IP_WIFI:ПОРТ`. Сверьте результат в `adb devices -l` и выберите новый транспорт в расширении, прежде чем отсоединять кабель.
+
+**Как вернуть исходное состояние**. Выполните только строку, соответствующую значению из первого шага.
+
+| Было | Команда возврата |
+|---|---|
+| `null` | `adb -s SERIAL shell settings delete global wifi_always_requested` |
+| `0` | `adb -s SERIAL shell settings put global wifi_always_requested 0` |
+| `1` | `adb -s SERIAL shell settings put global wifi_always_requested 1` |
+
+Значение `0` снимает постоянный запрос Wi-Fi. Сам радиомодуль управляется отдельно. Ключ глобальный и может сохраниться после перезагрузки. Обычному пользователю ADB запись может быть запрещена. Некоторые прошивки игнорируют ключ, даже когда чтение возвращает `1`. Ethernet может оставаться основным маршрутом. Назначение `WIFI_ALWAYS_REQUESTED` описано в [Android Settings](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/provider/Settings.java).
+
 ## Ethernet / LAN
 
 1. Выберите **Настроить LAN**. Сначала попробуйте **Обычный ADB shell**. Если производитель ограничил службу Ethernet, выберите **Подготовить параметры для меню панели** или **Использовать существующий su**, если он уже настроен на этой панели.

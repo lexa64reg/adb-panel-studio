@@ -11,6 +11,9 @@ const { SnapshotStore } = require('./store');
 const { ResolutionSession, STAGES } = require('./resolution');
 const { NetworkService } = require('./network');
 const { networkHandlers } = require('./network-ui');
+const { LocaleService, localeList } = require('./locale');
+const { localeHandlers } = require('./locale-ui');
+const { accessNotice, accessFor, syntaxFor, catalogIssue, timeZone, verificationFor, readValue, describeValue } = require('./catalog-support');
 const { entries, docs, validateCustomFile, interpolateArgs } = require('./catalog');
 const { DevicesView, ActionsView, ResolutionView, NetworkView, AppsView, CatalogView, FilesView } = require('./views');
 let live;
@@ -24,6 +27,7 @@ async function activate(context) {
   const client = new AdbClient({ executable: resolveAdb(configuration().get('adbPath', 'adb')), timeoutMs: configuration().get('timeoutSeconds', 30) * 1000, onCommand: line => log('> ' + line) });
   const store = new SnapshotStore(context.globalStorageUri.fsPath);
   const service = new PanelService(client, store);
+  const locales = new LocaleService(client, vscode.Uri.joinPath(context.extensionUri, 'assets', 'locale-helper.dex').fsPath);
   const network = new NetworkService(client, {
     helperPath: vscode.Uri.joinPath(context.extensionUri, 'assets', 'ethernet-helper.dex').fsPath,
     snapshotDirectory: path.join(context.globalStorageUri.fsPath, 'ethernet-snapshots')
@@ -41,7 +45,10 @@ async function activate(context) {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 45);
   status.command = 'adbPanel.selectDevice';
   const appsTree = vscode.window.createTreeView('adbPanel.apps', { treeDataProvider: appsView, showCollapseAll: false });
-  for (const [id, provider] of [['adbPanel.devices', devicesView], ['adbPanel.resolution', resolutionView], ['adbPanel.network', networkView], ['adbPanel.actions', actionsView], ['adbPanel.files', filesView], ['adbPanel.catalog', catalogView]]) {
+  const catalogTree = vscode.window.createTreeView('adbPanel.catalog', { treeDataProvider: catalogView, showCollapseAll: true });
+  catalogTree.message = accessNotice;
+  context.subscriptions.push(catalogTree);
+  for (const [id, provider] of [['adbPanel.devices', devicesView], ['adbPanel.resolution', resolutionView], ['adbPanel.network', networkView], ['adbPanel.actions', actionsView], ['adbPanel.files', filesView]]) {
     context.subscriptions.push(vscode.window.registerTreeDataProvider(id, provider));
   }
   context.subscriptions.push(output, status, appsTree, devicesView, actionsView, resolutionView, networkView, appsView, filesView, catalogView);
@@ -181,12 +188,21 @@ async function activate(context) {
     const choice = await vscode.window.showQuickPick([
       { label: '$(play) Запустить приложение', action: 'launch' }, { label: '$(list-selection) Выбрать launcher-активность', action: 'activity' },
       { label: '$(terminal) Запустить по точному компоненту', action: 'component' }, { label: '$(info) Информация, версия, разрешения', action: 'info' },
+      { label: '$(globe) Язык приложения', description: 'Android 13+', action: 'locale' },
       { label: '$(debug-stop) Остановить приложение', action: 'stop' }, { label: '$(copy) Копировать имя пакета', action: 'copy' },
       { label: app.disabled ? '$(check) Включить приложение' : '$(circle-slash) Отключить приложение', action: app.disabled ? 'enable' : 'disable' },
       { label: '$(trash) Удалить для пользователя ' + app.userId, action: 'uninstall' }, { label: '$(clear-all) Очистить ВСЕ данные приложения', action: 'clear' }
     ], { title: app.package, placeHolder: `Android user ${app.userId} · ${app.system ? 'системное' : 'стороннее'}` });
     if (!choice) return;
     const p = app.package, u = String(app.userId);
+    if (choice.action === 'locale') {
+      const actions = entries.filter(e => e.id.startsWith('locale-app-')).map(entry => ({
+        label: entry.title, detail: entry.description, entry
+      }));
+      const selected = await vscode.window.showQuickPick(actions, { title: p + ' · пользователь ' + u, placeHolder: 'Язык приложения · Android 13+' });
+      if (selected) return runEntry(selected.entry, false, app);
+      return;
+    }
     if (choice.action === 'copy') return vscode.env.clipboard.writeText(p);
     if (choice.action === 'launch') return showResult(await service.launch(serial, app.userId, p));
     if (choice.action === 'activity') {
@@ -410,30 +426,58 @@ async function activate(context) {
     await fs.writeFile(file, JSON.stringify(data, null, 2), 'utf8'); await reloadCustom();
   }
   async function editCustom() { const file = await ensureCustom(); await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(file))); }
-  async function entryArguments(entry, serial) {
-    const values = {};
-    if (entry.args?.some(a => a.includes('{user}'))) values.user = serial && serial !== 'SERIAL' ? await androidUser(serial) : 'current';
+  async function entryArguments(entry, serial, app) {
+    const values = app ? { package: app.package, user: app.userId } : {};
+    if (!app && entry.args?.some(a => a.includes('{user}'))) values.user = serial && serial !== 'SERIAL' ? await androidUser(serial) : 'current';
     for (const parameter of entry.parameters || []) {
-      const value = await input(parameter.label, parameter.default || '', parameter.pattern ? v => new RegExp(parameter.pattern).test(v) ? undefined : 'Значение не соответствует формату.' : undefined);
+      if (app && parameter.key === 'package') continue;
+      const normalize = !entry.custom && (parameter.key === 'locales' ? localeList : parameter.key === 'zone' ? timeZone : undefined);
+      const value = await input(parameter.label, parameter.default || '', normalize ? validator(normalize) : parameter.pattern ? v => new RegExp(parameter.pattern).test(v) ? undefined : 'Значение не соответствует формату.' : undefined);
       if (value === undefined) return undefined;
-      values[parameter.key] = value;
+      values[parameter.key] = normalize ? normalize(value) : value;
     }
     return interpolateArgs(entry, values);
   }
-  async function runEntry(entry, copy = false) {
+  async function runEntry(entry, copy = false, app) {
     if (entry.kind === 'action') { if (copy) return; return vscode.commands.executeCommand(entry.action); }
     const serial = entry.kind === 'host' ? undefined : copy ? (state.devices.find(d => d.serial === state.serial && d.state === 'device')?.serial || 'SERIAL') : await requireDevice();
     if (entry.kind !== 'host' && !serial) return;
-    const args = await entryArguments(entry, serial); if (args === undefined) return;
+    if (app && (app.serial !== serial || !state.apps.some(a => a.package === app.package && a.userId === app.userId))) {
+      throw new Error('Панель или профиль изменились. Обновите список приложений.');
+    }
+    const args = await entryArguments(entry, serial, app); if (args === undefined) return;
     const adbArgs = entry.kind === 'rawShell' ? ['shell', entry.command] : entry.kind === 'shell' ? ['shell', args.map(quoteShell).join(' ')] : args;
     if (copy) { await vscode.env.clipboard.writeText(renderCommand(client.executable, [...(serial ? ['-s', serial] : []), ...adbArgs])); return; }
     if (entry.risk === 'destructive' && !await confirm(entry.title + '\n' + entry.description)) return;
+    const check = verificationFor(entry, args);
+    if (check) {
+      const before = await readValue(client, serial, check);
+      if (before === check.desired) {
+        vscode.window.showInformationMessage('Значение уже установлено · ' + describeValue(before));
+        return;
+      }
+      const summary = describeValue(before) + ' → ' + describeValue(check.desired);
+      const target = check.app ? args[3] + ' · пользователь ' + args[5] : args[1] === '--user' ? 'пользователь ' + args[2] : 'вся панель';
+      if (!await confirm([entry.title, serial + ' · ' + target, summary, entry.description, accessFor(entry).hint].join('\n'), 'Применить')) return;
+      log(serial + ' · ' + entry.id + ' · ' + summary);
+    }
     if (configuration().get('showOutputOnRun', true)) output.show(true);
     log('\n' + entry.title + (serial ? ' · ' + serial : ''));
     const result = await client.run(adbArgs, { serial, allowFailure: true });
-    log(result.text || '(команда выполнена без вывода)');
+    let issue = catalogIssue(result);
+    log(result.text || '(нет вывода)');
     if (result.truncated) log('[Начало вывода обрезано: превышен лимит.]');
-    if (result.code !== 0) vscode.window.showWarningMessage('Android вернул ошибку. Подробности в журнале ADB.');
+    if (!issue && check) {
+      try {
+        const after = await readValue(client, serial, check);
+        log('После записи · ' + describeValue(after));
+        if (after !== check.desired) issue = 'Изменение не подтверждено. Сейчас на панели · ' + describeValue(after);
+        else vscode.window.showInformationMessage('Значение проверено · ' + describeValue(after));
+      } catch (error) {
+        issue = 'Не удалось проверить результат. ' + error.message;
+      }
+    }
+    if (issue) { log(issue); vscode.window.showWarningMessage(issue); }
     const history = context.globalState.get('history', []);
     await context.globalState.update('history', [{ id: entry.id, title: entry.title, serial, at: new Date().toISOString() }, ...history].slice(0, 50));
     if (entry.risk) await refreshDevices();
@@ -446,7 +490,7 @@ async function activate(context) {
       { label: '$(play) Выполнить', action: 'run' }, { label: '$(book) Описание и синтаксис', action: 'details' },
       ...(entry.kind === 'action' ? [] : [{ label: '$(copy) Копировать готовую команду', action: 'copy' }]),
       { label: favorite ? '$(star-empty) Убрать из избранного' : '$(star-full) Добавить в избранное', action: 'favorite' }
-    ], { title: entry.title, placeHolder: entry.description });
+    ], { title: entry.title, placeHolder: [accessFor(entry).label, entry.description].filter(Boolean).join(' · ') });
     if (!choice) return;
     if (choice.action === 'run') return runEntry(entry);
     if (choice.action === 'copy') return runEntry(entry, true);
@@ -454,11 +498,18 @@ async function activate(context) {
       state.favorites = favorite ? state.favorites.filter(id => id !== entry.id) : [...state.favorites, entry.id];
       await context.globalState.update('favorites', state.favorites); catalogView.refresh(); return;
     }
-    const text = entry.description + '\n\n' + (entry.kind === 'action' ? 'Открывает форму: ' + entry.action : 'adb ' + (entry.kind === 'host' ? '' : '-s SERIAL ') + (entry.kind === 'shell' || entry.kind === 'rawShell' ? 'shell ' : '') + (entry.command || entry.args.join(' '))) + '\n\n' + ((entry.parameters || []).map(p => `${p.key}: ${p.label}`).join('\n')) + '\n\n' + (docs[entry.category] || 'https://developer.android.com/tools/adb');
+    const text = [entry.description, accessFor(entry).hint, syntaxFor(entry),
+      entry.kind === 'action' ? 'Форма расширения · ' + entry.action : '',
+      (entry.parameters || []).map(p => p.key + ' — ' + p.label + (p.default ? ' (' + p.default + ')' : '')).join('\n'),
+      docs[entry.category] || 'https://developer.android.com/tools/adb'].filter(Boolean).join('\n\n');
     return showText(entry.title, text);
   }
-  async function searchCatalog() {
-    const item = await vscode.window.showQuickPick(state.catalog.map(entry => ({ label: entry.title, description: entry.category, detail: entry.description, entry })), { title: 'Каталог ADB: поиск', matchOnDescription: true, matchOnDetail: true });
+  async function searchCatalog(localesOnly = false) {
+    const list = localesOnly === true ? entries.filter(e => e.id.startsWith('locale-')) : state.catalog;
+    const item = await vscode.window.showQuickPick(list.map(entry => ({
+      label: entry.title, description: [entry.category, accessFor(entry).label].filter(Boolean).join(' · '),
+      detail: [syntaxFor(entry).replace(/\n/g, '   '), entry.description].filter(Boolean).join(' · '), entry
+    })), { title: localesOnly === true ? 'Язык, страна и локаль' : 'Каталог ADB: поиск', placeHolder: accessNotice, matchOnDescription: true, matchOnDetail: true });
     if (item) return catalogAction(item.entry);
   }
   async function fileRoot() {
@@ -628,6 +679,8 @@ async function activate(context) {
     return resolutionOpenReport();
   }
   const handlers = {
+    localeCatalog: () => searchCatalog(true),
+    ...localeHandlers({ locales, client, context, requireDevice, androidUser, showText, input, validator, confirm, log }),
     ...networkHandlers({ network, requireDevice, androidUser, state, showText, log, configuration, input, validator, confirm, refreshDevices }),
     refreshDevices: () => refreshDevices(true), selectDevice: chooseDevice, connect, pair, usbTcp, configureAdb, connectionHelp,
     usbMode: async node => { const serial = node?.serial || await requireDevice(); if (serial) { showResult(await client.run(['usb'], { serial })); await refreshDevices(); } },
@@ -667,7 +720,7 @@ async function activate(context) {
     const pending = Object.values(await store.pending());
     if (pending.length) vscode.window.showWarningMessage(`Есть незавершённых тестов экрана: ${pending.length}. Снимки сохранены.`, 'Восстановить экран').then(action => { if (action) void vscode.commands.executeCommand('adbPanel.displayRestore'); });
   } catch (error) { log('Проверка сохранённых тестов: ' + error.message); }
-  live = { client, service, network, store, state, refreshDevices, loadApps, runEntry, handlers, stopLogcat, output, context };
+  live = { client, service, network, locales, store, state, refreshDevices, loadApps, runEntry, handlers, stopLogcat, output, context };
   return live;
 }
 async function deactivate() {

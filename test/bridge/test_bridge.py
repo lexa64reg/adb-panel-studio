@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--scratch-dir", type=Path)
     args = parser.parse_args()
     fixtures = Path(__file__).resolve().parent
-    bridge = fixtures.parents[1] / "bridge" / "EthernetCtl.java"
+    bridge = fixtures.parents[1] / "bridge"
     if args.scratch_dir:
         args.scratch_dir.mkdir(exist_ok=True, parents=True)
 
@@ -23,11 +23,14 @@ def main():
         return str(args.java_home / "bin" / executable) if args.java_home else executable
 
     with TemporaryDirectory(prefix="adb-panel-bridge-", dir=args.scratch_dir) as classes:
-        subprocess.run([jdk("javac"), "-d", classes, str(bridge), *map(str, sorted(fixtures.rglob("*.java")))], check=True)
+        subprocess.run([jdk("javac"), "-d", classes, *map(str, sorted(bridge.glob("*.java"))),
+                        *map(str, sorted(fixtures.rglob("*.java")))], check=True)
 
         def execute(*command, code=0):
             output = subprocess.run([jdk("java"), "-cp", classes, *command], capture_output=True, text=True)
             assert output.returncode == code, output
+            if output.stdout.startswith("ADB_PANEL_LOCALE "):
+                return [line.removeprefix("ADB_PANEL_LOCALE ") for line in output.stdout.splitlines()]
             return [json.loads(line.removeprefix("ADB_PANEL_LAN ")) for line in output.stdout.splitlines()]
 
         state = execute("BridgeExercise")
@@ -50,6 +53,14 @@ def main():
         assert invalid["error"] == "INPUT" and not invalid["ok"]
         foreign = execute("adbpanel.EthernetCtl", "dhcp", "wlan0", code=2)[0]
         assert foreign["error"] == "UNAVAILABLE" and not foreign["ok"]
+        assert execute("LocaleExercise") == ["OK en-US", "SUBMITTED", "OK ru-RU,en-GB", "SUBMITTED", "OK en-US"]
+        locale = "adbpanel.LocaleCtl"
+        assert execute("-Dfixture.denyWrites=true", locale, "set", "en-US", "ru-RU", code=2) == ["ACCESS"]
+        assert execute("-Dfixture.user=10", locale, "set", "en-US", "ru-RU", code=2) == ["USER"]
+        assert execute(locale, "set", "fr-FR", "ru-RU", code=2) == ["STALE"]
+        for tags in ("", "ru-RU,ru-RU", "ru-RU,,en-US", "und", "bad!"):
+            assert execute(locale, "set", "en-US", tags, code=2) == ["INPUT"]
+    print("Locale bridge: change, restore, user, stale input and permission checks passed.")
     print("Ethernet bridge: static and DHCP, readback, interface isolation, permission and input errors passed.")
 
 

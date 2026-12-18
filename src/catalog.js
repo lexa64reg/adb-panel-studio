@@ -1,6 +1,10 @@
 'use strict';
 const entries = [];
+const LOCALE_CATEGORY = 'Язык, страна и локаль';
+const WIFI_CATEGORY = 'Wi-Fi, Ethernet и сеть';
 const docs = {
+  [LOCALE_CATEGORY]: 'https://developer.android.com/guide/topics/resources/app-languages',
+  [WIFI_CATEGORY]: 'https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/provider/Settings.java',
   'Подключение': 'https://developer.android.com/tools/adb',
   'Экран 4K и DPI': 'https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/wm/WindowManagerShellCommand.java',
   'Приложения и активности': 'https://developer.android.com/tools/adb#pm',
@@ -9,7 +13,7 @@ const docs = {
 function add(id, category, title, args, description, extra = {}) {
   entries.push({ id, category, title, args, description: description || 'Вывод зависит от версии Android и прошивки панели.', kind: 'shell', ...extra });
 }
-function action(id, category, title, command, description) { add(id, category, title, [], description, { kind: 'action', action: command }); }
+function action(id, category, title, command, description, extra = {}) { add(id, category, title, [], description, { kind: 'action', action: command, ...extra }); }
 const param = (key, label, value = '', pattern) => ({ key, label, default: value, pattern });
 const pkg = param('package', 'Идентификатор приложения, например com.example.player', '', '^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*$');
 
@@ -17,7 +21,7 @@ for (const [id, title, command, description] of [
   ['url', 'Открыть ссылку в браузере панели', 'networkOpenUrl', 'HTTP/HTTPS, включая адреса локальной сети. URL передаётся Android через ACTION_VIEW.'],
   ['browser', 'Выбрать браузер Android для ссылки', 'networkChooseBrowser', 'Предлагает приложения, которые умеют открывать обычные веб-ссылки.'],
   ['url-pc', 'Открыть ссылку в браузере компьютера', 'networkOpenPcUrl', 'Использует браузер компьютера по умолчанию. ADB не требуется.'],
-  ['wifi-connect', 'Подключить панель к Wi‑Fi', 'networkWifiConnect', 'Выбор SSID, тип защиты, ввод пароля; при наличии штатного cmd wifi connect-network.'],
+  ['wifi-connect', 'Подключить панель к Wi‑Fi', 'networkWifiConnect', 'Выбор SSID, защиты и ввод пароля в скрытом поле. Если мешает Ethernet, найдите wifi_always_requested.'],
   ['wifi-scan', 'Найти Wi‑Fi-сети рядом с панелью', 'networkWifiScan', 'Запрашивает сканирование и показывает последние доступные результаты.'],
   ['wifi-enable', 'Включить или выключить Wi‑Fi', 'networkWifiToggle', 'Переключает Wi‑Fi и проверяет состояние, если ADB сохранился.'],
   ['wifi-info', 'Сведения Wi‑Fi и сохранённые сети', 'networkWifiInfo', 'Состояние, сетевые интерфейсы, адреса и маршруты.'],
@@ -26,7 +30,51 @@ for (const [id, title, command, description] of [
   ['lan-restore', 'Восстановить настройки LAN', 'networkLanRestore', 'Использует снимок, созданный перед прежним изменением этого интерфейса.'],
   ['lan-info', 'Сведения Ethernet: адреса, маршруты, DNS', 'networkLanInfo', 'Состояние интерфейсов, LinkProperties и дамп службы Ethernet.'],
   ['lan-settings', 'Открыть сетевые настройки Ethernet', 'networkLanSettings', 'Открывает страницу Ethernet при поддержке прошивкой либо общее сетевое меню.']
-]) action('network-action-' + id, 'Сеть и браузер', title, 'adbPanel.' + command, description);
+]) action('network-action-' + id, 'Сеть и браузер', title, 'adbPanel.' + command, description, {
+  syntax: ({
+    'wifi-connect': 'adb -s SERIAL shell cmd wifi connect-network <SSID> wpa2 <пароль>',
+    'wifi-enable': 'adb -s SERIAL shell cmd wifi set-wifi-enabled enabled\nadb -s SERIAL shell cmd wifi set-wifi-enabled disabled'
+  })[id]
+});
+
+action('locale-info', LOCALE_CATEGORY, 'Сводка по языку, региону и времени', 'adbPanel.localeInfo', 'Активная конфигурация, сохранённые локали, часовой пояс, формат времени и команды службы locale.');
+action('locale-change', LOCALE_CATEGORY, 'Сменить системный язык и регион', 'adbPanel.localeChange', 'Выберите готовую локаль или введите список BCP 47, например ru-RU,en-US. Перед изменением сохраняется предыдущий список.', { access: 'systemLocale' });
+action('locale-region', LOCALE_CATEGORY, 'Сменить только страну основной локали', 'adbPanel.localeRegion', 'Меняет код региона, например en-US → en-GB. Сохраняет язык, письменность и остальные локали без дубликатов. Не меняет страну SIM, Wi-Fi или аккаунта.', { access: 'systemLocale' });
+action('locale-restore', LOCALE_CATEGORY, 'Вернуть предыдущие локали', 'adbPanel.localeRestore', 'Выберите сохранённый список для этого ADB-транспорта и пользователя.', { access: 'systemLocale' });
+for (const [id, title, args, description] of [
+  ['config', 'Активная конфигурация Android', ['am', 'get-config'], 'Действующие параметры интерфейса, в том числе языковые квалификаторы ресурсов.'],
+  ['saved', 'Сохранённый список локалей', ['settings', '--user', '{user}', 'get', 'system', 'system_locales'], 'Локали выбранного пользователя. null означает отсутствие явно сохранённого списка.'],
+  ['persist', 'Системное свойство локали', ['getprop', 'persist.sys.locale'], 'Может быть пустым или отличаться от языка конкретного пользователя.'],
+  ['product', 'Заводская локаль прошивки', ['getprop', 'ro.product.locale'], 'Значение по умолчанию. Реальную конфигурацию смотрите через am get-config.'],
+  ['language-old', 'Язык на старых версиях Android', ['getprop', 'persist.sys.language'], 'Устаревшее свойство, на новых системах часто пусто.'],
+  ['country-old', 'Страна на старых версиях Android', ['getprop', 'persist.sys.country'], 'Устаревший код региона. В современных версиях регион входит в тег локали.'],
+  ['help', 'Поддерживаемые команды службы locale', ['cmd', 'locale', 'help'], 'Показывает доступные на этой панели команды управления языками приложений.'],
+  ['clock', 'Формат времени 12/24 часа', ['settings', '--user', '{user}', 'get', 'system', 'time_12_24'], 'При null Android использует формат локали.'],
+  ['zone-auto', 'Автоматический выбор часового пояса', ['settings', 'get', 'global', 'auto_time_zone'], '1 — включён, 0 — выключен. Текущий пояс доступен в сводке.']
+]) add('locale-' + id, LOCALE_CATEGORY, title, args, description, { access: id === 'help' ? 'appLocale' : undefined });
+for (const [id, title, settingsAction, description, access] of [
+  ['settings', 'Открыть настройки языка Android', 'LOCALE_SETTINGS', 'Смена языка и региона через меню активного пользователя панели.', 'firmware'],
+  ['preferences', 'Открыть региональные настройки', 'REGIONAL_PREFERENCES_SETTINGS', 'Единицы температуры, первый день недели и другие варианты, доступные в прошивке.', 'regional'],
+  ['date', 'Открыть настройки даты, времени и часового пояса', 'DATE_SETTINGS', 'Выбор часового пояса и режима синхронизации через меню Android.', 'firmware'],
+  ['input', 'Открыть настройки клавиатуры и ввода', 'INPUT_METHOD_SETTINGS', 'Языки экранной клавиатуры могут отличаться от языка интерфейса.', 'firmware']
+]) add('locale-' + id, LOCALE_CATEGORY, title, ['am', 'start', '-W', '--user', 'current', '-a', 'android.settings.' + settingsAction], description, { access });
+const appLocaleArgs = ['{package}', '--user', '{user}'];
+add('locale-app-settings', LOCALE_CATEGORY, 'Открыть выбор языка приложения', ['am', 'start', '-W', '--user', '{user}', '-a', 'android.settings.APP_LOCALE_SETTINGS', '-d', 'package:{package}'], 'Открывает страницу языка выбранного пакета в Android.', { access: 'appLocale', parameters: [pkg] });
+add('locale-app-get', LOCALE_CATEGORY, 'Посмотреть языки приложения', ['cmd', 'locale', 'get-app-locales', ...appLocaleArgs], 'Пустой список означает следование настройкам Android.', { access: 'appLocale', parameters: [pkg] });
+add('locale-app-set', LOCALE_CATEGORY, 'Задать язык или локали приложения', ['cmd', 'locale', 'set-app-locales', ...appLocaleArgs, '--locales', '{locales}'], 'Задаёт предпочтения выбранного пользователя. Приложение может перезапуститься и должно содержать нужный перевод.', {
+  access: 'appLocale', risk: 'change', verify: 'appLocales', parameters: [pkg, param('locales', 'Локали приложения через запятую, например ru-RU,en-US', 'ru-RU')]
+});
+add('locale-app-reset', LOCALE_CATEGORY, 'Вернуть приложению системный язык', ['cmd', 'locale', 'set-app-locales', ...appLocaleArgs], 'Убирает индивидуальный список языков для этого пакета и пользователя. Приложение может перезапуститься.', {
+  access: 'appLocale', risk: 'change', verify: 'appLocales', parameters: [pkg]
+});
+for (const format of ['12', '24', 'auto']) {
+  const args = format === 'auto' ? ['delete', 'system', 'time_12_24'] : ['put', 'system', 'time_12_24', format];
+  add('locale-clock-' + format, LOCALE_CATEGORY, format === 'auto' ? 'Использовать формат времени локали' : 'Выбрать формат времени на ' + format + ' часов',
+    ['settings', '--user', '{user}', ...args], 'Меняет формат времени выбранного пользователя без изменения самих часов.', { access: 'write', risk: 'change', verify: 'setting' });
+}
+add('locale-zone-set', LOCALE_CATEGORY, 'Задать часовой пояс', ['cmd', 'alarm', 'set-timezone', '{zone}'], 'Часовой пояс IANA для всей панели. При автоопределении Android может изменить его снова.', {
+  access: 'write', risk: 'change', verify: 'timezone', parameters: [param('zone', 'Часовой пояс IANA, например Europe/Moscow или Asia/Almaty', 'Europe/Moscow')]
+});
 
 for (const [id, title, command, description] of [
   ['start', 'Начать диагностику перехода 4K → Full HD', 'resolutionStart', 'Панель должна быть в рабочем 4K. Запускает logcat/dmesg в файлы и снимает исходное состояние, не переключая режим.'],
@@ -49,7 +97,7 @@ for (const [id, title, args, description] of [
   ['adb-mdns', 'Обнаруженные службы беспроводной отладки', ['mdns', 'services'], 'mDNS может быть недоступен в вашей сети или сборке ADB.'],
   ['adb-start-server', 'Запустить ADB-сервер', ['start-server'], 'Запускает локальную службу ADB, если она ещё не работает.']
 ]) add(id, 'Подключение', title, args, description, { kind: 'host' });
-action('connect', 'Подключение', 'Подключить панель по IP', 'adbPanel.connect', 'Ввести IP:порт; для классического TCP-режима нужен включённый adbd TCP.');
+action('connect', 'Подключение', 'Подключить панель по IP', 'adbPanel.connect', 'Введите IP и порт. После перехода с Ethernet на Wi-Fi используйте адрес wlan0 и реальный порт отладки.', { syntax: 'adb connect <IP>:<порт>' });
 action('pair', 'Подключение', 'Сопряжение по коду Android', 'adbPanel.pair', 'Порт сопряжения отличается от порта подключения. Код не сохраняется.');
 action('usb-tcp', 'Подключение', 'Включить порт 5555 через USB', 'adbPanel.usbTcp', 'Сначала нужно рабочее USB-подключение. Используйте доверенную локальную сеть.');
 action('connection-help', 'Подключение', 'Нет устройства / unauthorized / offline', 'adbPanel.connectionHelp', 'Пошаговая помощь с кабелем, драйвером, авторизацией и сетевым портом.');
@@ -137,7 +185,20 @@ for (const [id, title, args] of [
   ['wifi-status', 'Текущее состояние Wi-Fi', ['cmd', 'wifi', 'status']], ['ethernet', 'Диагностика Ethernet', ['dumpsys', 'ethernet']],
   ['sockets', 'Сетевые сокеты', ['ss', '-tun']], ['proxy', 'Глобальный HTTP-прокси', ['settings', 'get', 'global', 'http_proxy']],
   ['wifi-help', 'Команды Wi-Fi этой прошивки', ['cmd', 'wifi', 'help']]
-]) add('network-' + id, 'Wi-Fi, Ethernet и сеть', title, args);
+]) add('network-' + id, WIFI_CATEGORY, title, args);
+add('network-wifi-ip', WIFI_CATEGORY, 'IPv4 Wi-Fi или другого интерфейса', ['ip', '-4', 'addr', 'show', '{interface}'], 'Адрес после подключения Wi-Fi. Обычно это wlan0, проводная сеть часто называется eth0. Имена можно проверить через ip addr.', {
+  parameters: [param('interface', 'Сетевой интерфейс Android', 'wlan0', '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$')]
+});
+add('network-wifi-request', WIFI_CATEGORY, 'Проверить Wi-Fi при активном Ethernet', ['settings', 'get', 'global', 'wifi_always_requested'],
+  'NVIDIA Shield и другие Android TV. Значение 1 запрашивает Wi-Fi параллельно с LAN, 0 отключает запрос, null означает отсутствие ключа.', { access: 'firmware' });
+for (const [id, title, change] of [
+  ['on', 'Удерживать Wi-Fi при активном Ethernet', ['put', 'global', 'wifi_always_requested', '1']],
+  ['off', 'Отключить постоянный запрос Wi-Fi', ['put', 'global', 'wifi_always_requested', '0']],
+  ['reset', 'Сбросить wifi_always_requested по умолчанию', ['delete', 'global', 'wifi_always_requested']]
+]) add('network-wifi-request-' + id, WIFI_CATEGORY, title, ['settings', ...change],
+  'Для всей панели, в том числе NVIDIA Shield. ' + (id === 'on' ? 'Запрашивает Wi-Fi при работающей LAN. Не меняет приоритет маршрутов и не гарантирует подключение.' :
+    id === 'off' ? 'Устанавливает 0. Не выключает сам радиомодуль.' : 'Удаляет ключ. Для возврата исходного значения 0 или 1 выберите соответствующую команду.') +
+    ' Сетевая отладка может прерваться.', { access: 'global', risk: 'change', verify: 'setting' });
 add('network-ping', 'Wi-Fi, Ethernet и сеть', 'Проверить доступность узла с панели', ['ping', '-c', '4', '{host}'], 'Проверяет маршрут и разрешение имени со стороны Android.', { parameters: [param('host', 'Адрес или DNS-имя', '192.168.1.1', '^[A-Za-z0-9_.:-]+$')] });
 
 for (const [id, title, args] of [

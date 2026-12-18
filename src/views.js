@@ -1,5 +1,7 @@
 'use strict';
 const vscode = require('vscode');
+const { entries } = require('./catalog');
+const { accessFor, syntaxFor } = require('./catalog-support');
 
 class Tree {
   constructor() { this.emitter = new vscode.EventEmitter(); this.onDidChangeTreeData = this.emitter.event; }
@@ -35,6 +37,13 @@ class ActionsView extends Tree {
       group('screen', 'Экран 4K / Full HD / DPI', 'device-desktop', [
         ['Посмотреть параметры экрана', 'adbPanel.displayInfo', 'info'], ['Изменить / проверить по таймеру', 'adbPanel.displayChange', 'edit'],
         ['Восстановить прежние параметры', 'adbPanel.displayRestore', 'history'], ['Сбросить размер и DPI', 'adbPanel.displayReset', 'discard']]),
+      group('locale', 'Язык, страна и локаль', 'globe', [
+        ['Языки, регион и время', 'adbPanel.localeInfo', 'info'],
+        ['Открыть настройки языка Android', 'adbPanel.localeSettings', 'settings-gear'],
+        ['Сменить системный язык и регион', 'adbPanel.localeChange', 'edit'],
+        ['Сменить только страну основной локали', 'adbPanel.localeRegion', 'globe'],
+        ['Вернуть предыдущие локали', 'adbPanel.localeRestore', 'history'],
+        ['Все команды раздела', 'adbPanel.localeCatalog', 'search']]),
       group('apps', 'Приложения', 'extensions', [
         ['Установить / обновить APK', 'adbPanel.installApk', 'add'], ['Загрузить список приложений', 'adbPanel.refreshApps', 'refresh'],
         ['Выбрать Android-пользователя', 'adbPanel.selectUser', 'account'], ['Экспорт CSV / JSON', 'adbPanel.exportApps', 'export']]),
@@ -75,6 +84,11 @@ class NetworkView extends Tree {
       group('network-wifi', 'Wi‑Fi', 'radio-tower', [
         ['networkWifiConnect', 'Подключить к Wi‑Fi', 'plug'], ['networkWifiScan', 'Найти сети', 'search'], ['networkWifiToggle', 'Включить / выключить Wi‑Fi', 'debug-disconnect'],
         ['networkWifiInfo', 'Состояние и сохранённые сети', 'info'], ['networkWifiSettings', 'Открыть настройки Wi‑Fi панели', 'settings-gear']]),
+      { id: 'wifi-coexistence', label: 'Wi-Fi при активном Ethernet', icon: 'radio-tower',
+        children: entries.filter(e => e.id.startsWith('network-wifi-request') || e.id === 'network-wifi-ip').map(e => ({
+          id: 'quick:' + e.id, label: e.title, icon: e.risk ? 'edit' : 'info', tooltip: e.description + '\n' + accessFor(e).hint,
+          command: { command: 'adbPanel.catalogAction', title: e.title, arguments: [e] }
+        })) },
       group('network-lan', 'Ethernet / LAN', 'circuit-board', [
         ['networkLanConfigure', 'Настроить DHCP / статический IP', 'edit'], ['networkLanInfo', 'Адреса, маршруты и DNS', 'info'],
         ['networkLanRestore', 'Восстановить прежние параметры', 'history'], ['networkLanSettings', 'Открыть настройки Ethernet панели', 'settings-gear']])
@@ -95,8 +109,8 @@ class AppsView extends Tree {
 class CatalogView extends Tree {
   constructor(state) { super(); this.state = state; }
   commandNode(entry, favorite = false) {
-    return { id: (favorite ? 'favorite:' : 'catalog:') + entry.id, label: entry.title, description: entry.custom ? 'своя' : '', icon: entry.kind === 'action' ? 'tools' : entry.risk === 'destructive' ? 'warning' : 'terminal',
-      tooltip: `${entry.description}\n\n${entry.args?.join(' ') || entry.command || ''}`,
+    return { id: (favorite ? 'favorite:' : 'catalog:') + entry.id, label: entry.title, description: entry.custom ? 'своя' : accessFor(entry).label, icon: entry.kind === 'action' ? 'tools' : entry.risk ? 'warning' : 'terminal',
+      tooltip: [entry.description, accessFor(entry).hint, syntaxFor(entry)].filter(Boolean).join('\n\n'),
       command: { command: 'adbPanel.catalogAction', title: entry.title, arguments: [entry] } };
   }
   getChildren(node) {
