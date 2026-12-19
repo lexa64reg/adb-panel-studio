@@ -83,8 +83,8 @@ function validateWifiPassword(password) {
 }
 function wifiCommand(caps, { ssid, type, password, hidden }) {
   validateSsid(ssid);
-  if (!caps.connect || !caps.types.includes(type)) throw new Error('Эта прошивка не объявляет прямое подключение с выбранным типом защиты. Откройте настройки Wi‑Fi панели.');
-  if (hidden && !caps.hidden) throw new Error('В ADB этой прошивки нет флага скрытой сети. Добавьте её в настройках панели.');
+  if (!caps.connect || !caps.types.includes(type)) throw new Error('Эта прошивка не объявляет прямое подключение с выбранным типом защиты. Откройте настройки Wi‑Fi устройства.');
+  if (hidden && !caps.hidden) throw new Error('В ADB этой прошивки нет флага скрытой сети. Добавьте её в настройках устройства.');
   const args = ['cmd', 'wifi', 'connect-network', ssid, type];
   if (type === 'wpa2' || type === 'wpa3') args.push(validateWifiPassword(password));
   if (hidden) args.push('-h');
@@ -142,7 +142,7 @@ function ethernetConfig(input) {
   if (input?.mode === 'DHCP') return { mode: 'DHCP' };
   if (input?.mode !== 'STATIC') throw new Error('Доступные режимы Ethernet: DHCP и STATIC.');
   const ip = hostV4(input.ip), prefix = prefixLength(input.prefix), gateway = input.gateway ? hostV4(input.gateway) : '';
-  if (gateway === ip) throw new Error('IP панели и шлюз не могут совпадать.');
+  if (gateway === ip) throw new Error('IP устройства и шлюз не могут совпадать.');
   if (prefix <= 30) {
     const mask = numericV4(dottedMask(prefix)), host = (numericV4(ip) & ~mask) >>> 0;
     if (!host || host === (~mask >>> 0)) throw new Error('Для этого префикса адрес совпадает с адресом сети или broadcast.');
@@ -204,9 +204,9 @@ class NetworkService {
     for (let i = 0; i < attempts.length; i++) {
       const result = await this.client.shell(serial, ['am', 'start', '-W', '--user', 'current', ...attempts[i]], { allowFailure: true, timeoutMs: 12000 });
       try { assertShellSuccess(result); return { target: attempts[i][1], direct: i === 0 }; }
-      catch { if (disconnected(result.text)) throw new Error('ADB-соединение с панелью потеряно.'); }
+      catch { if (disconnected(result.text)) throw new Error('ADB-соединение с устройством потеряно.'); }
     }
-    throw unavailable('Прошивка не разрешила открыть сетевые настройки через ADB. Откройте меню настроек на панели.');
+    throw unavailable('Прошивка не разрешила открыть сетевые настройки через ADB. Откройте меню настроек на устройстве.');
   }
   async wifiCapabilities(serial) {
     const r = await this.client.shell(serial, ['cmd', 'wifi', 'help'], { allowFailure: true, timeoutMs: 10000 });
@@ -232,7 +232,7 @@ class NetworkService {
         if (new RegExp(`^\\s*Wifi is ${on ? 'enabled' : 'disabled'}\\s*$`, 'im').test(status.stdout)) return { state: 'verified' };
       } catch { /* Link may disappear after changing wireless state. */ }
     }
-    return { state: 'unverified', reason: 'Команда отправлена. Проверьте состояние Wi‑Fi на панели.' };
+    return { state: 'unverified', reason: 'Команда отправлена. Проверьте состояние Wi‑Fi на устройстве.' };
   }
   async connectWifi(serial, caps, settings) {
     const args = wifiCommand(caps, settings);
@@ -241,13 +241,13 @@ class NetworkService {
     let result;
     try { result = await this.client.run(['shell', '-T', 'sh'], { serial, input: 'exec ' + args.map(quoteShell).join(' '), quiet: true, allowFailure: true, timeoutMs: 15000 }); }
     catch (error) {
-      if (disconnected(error.message) || /не ответил/i.test(error.message)) return { state: 'unverified', reason: 'ADB не ответил после отправки запроса. Проверьте сеть и новый адрес панели.' };
+      if (disconnected(error.message) || /не ответил/i.test(error.message)) return { state: 'unverified', reason: 'ADB не ответил после отправки запроса. Проверьте сеть и новый адрес устройства.' };
       throw error;
     }
-    if (disconnected(result.text)) return { state: 'unverified', reason: 'При смене Wi‑Fi оборвалось ADB-соединение. Проверьте сеть и новый адрес панели.' };
+    if (disconnected(result.text)) return { state: 'unverified', reason: 'При смене Wi‑Fi оборвалось ADB-соединение. Проверьте сеть и новый адрес устройства.' };
     if (result.code !== 0 || /connection failed|permission denied|securityexception|unknown command|invalid (?:argument|network)|not supported|(?:^|\n)\s*error:/i.test(result.text)) {
       // Some OEM shells echo arguments on error. Never surface their raw output here.
-      throw unavailable('Прошивка отклонила подключение. Проверьте SSID, тип защиты и пароль либо откройте настройки Wi‑Fi панели.');
+      throw unavailable('Прошивка отклонила подключение. Проверьте SSID, тип защиты и пароль либо откройте настройки Wi‑Fi устройства.');
     }
     if (caps.status) {
       for (let i = 0; i < 4; i++) {
@@ -259,7 +259,7 @@ class NetworkService {
         if (i < 3) await this.pause(650);
       }
     }
-    return { state: 'unverified', reason: /Connection initiated/i.test(result.text) ? 'Android начал подключение, но связь с выбранным SSID пока не подтверждена.' : 'Команда завершилась без подтверждения подключения. Проверьте Wi‑Fi и IP на панели.' };
+    return { state: 'unverified', reason: /Connection initiated/i.test(result.text) ? 'Android начал подключение, но связь с выбранным SSID пока не подтверждена.' : 'Команда завершилась без подтверждения подключения. Проверьте Wi‑Fi и IP на устройстве.' };
   }
   async info(serial, scope) {
     const tasks = [['Интерфейсы и MAC', ['ip', '-o', 'link', 'show']], ['IPv4-адреса', ['ip', '-o', '-4', 'addr', 'show']], ['IPv4-маршруты', ['ip', '-4', 'route', 'show', 'table', 'all']]];
@@ -278,7 +278,7 @@ class NetworkService {
     return { readable: result.code === 0, addresses: ethernetAddresses(result.stdout) };
   }
   async withLan(serial, useSu, operation) {
-    if (!serial) throw new Error('Выберите панель.');
+    if (!serial) throw new Error('Выберите устройство.');
     if (this.lanBusy.has(serial)) throw new Error('Для этого устройства уже открыта операция Ethernet.');
     this.lanBusy.add(serial);
     try {
@@ -290,7 +290,7 @@ class NetworkService {
           let payload;
           try { if (line) payload = JSON.parse(line.slice('ADB_PANEL_LAN '.length)); } catch { /* Invalid helper output. */ }
           if (!payload) throw unavailable(disconnected(result.text) ? 'ADB-соединение потеряно.' : 'Android не запустил системный интерфейс Ethernet с выбранными правами.', disconnected(result.text) ? 'DISCONNECTED' : 'UNAVAILABLE');
-          if (!payload.ok) throw unavailable(payload.error === 'ACCESS' ? 'Системная служба Ethernet отказала в доступе. Используйте настройки панели или уже настроенный su.' : 'Прошивка не поддерживает эту операцию Ethernet: ' + payload.reason, payload.error);
+          if (!payload.ok) throw unavailable(payload.error === 'ACCESS' ? 'Системная служба Ethernet отказала в доступе. Используйте настройки устройства или уже настроенный su.' : 'Прошивка не поддерживает эту операцию Ethernet: ' + payload.reason, payload.error);
           if (result.code !== 0) throw unavailable('Не удалось подтвердить ответ службы Ethernet.');
           return payload;
         };
@@ -333,7 +333,7 @@ class NetworkService {
     if (!current.setterPresent) throw unavailable('Служба Ethernet предоставляет только чтение на этой прошивке.');
     const mac = await this.mac(handle.serial, iface).catch(() => null);
     if (restore) {
-      if (restore.iface !== iface || (restore.mac ? restore.mac !== mac : restore.serial !== handle.serial)) throw new Error('Снимок относится к другому Ethernet-интерфейсу или панели.');
+      if (restore.iface !== iface || (restore.mac ? restore.mac !== mac : restore.serial !== handle.serial)) throw new Error('Снимок относится к другому Ethernet-интерфейсу или устройства.');
     }
     if (matchingConfig(desired, before)) return { state: 'unchanged', configured: before, link: await this.appliedAddresses(handle.serial, iface).catch(() => null) };
     await fs.mkdir(this.snapshotDirectory, { recursive: true });

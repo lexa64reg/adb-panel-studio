@@ -25,7 +25,7 @@ function resolveAdb(configured = 'adb', env = process.env, platform = process.pl
 }
 function parseEndpoint(input, defaultPort) {
   let value = String(input).trim();
-  if (!value) throw new Error('Введите IP или имя панели и порт.');
+  if (!value) throw new Error('Введите IP или имя устройства и порт.');
   if (!value.includes(':') && defaultPort) value += ':' + defaultPort;
   const match = /^(\[[0-9a-fA-F:.%]+\]|[A-Za-z0-9][A-Za-z0-9_.-]*):(\d{1,5})$/.exec(value);
   if (!match || +match[2] < 1 || +match[2] > 65535) throw new Error('Формат: 192.168.1.50:5555 или [IPv6]:порт.');
@@ -79,7 +79,7 @@ class AdbClient {
             options.onChunk?.(chunk, name);
           });
         }
-        child.on('error', error => finish(new Error(error.code === 'ENOENT' ? 'ADB не найден. Укажите путь к adb.exe в настройках ADB Panel Studio.' : error.message)));
+        child.on('error', error => finish(new Error(error.code === 'ENOENT' ? 'ADB не найден. Укажите путь к adb.exe в настройках ADB Device Studio.' : error.message)));
         child.on('close', code => finish(null, code));
         // ADB pairing reads a code from stdin. Never put it in argv or the command log.
         child.stdin.on('error', () => {});

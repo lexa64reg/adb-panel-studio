@@ -10,10 +10,10 @@ function localeHandlers({ locales, client, context, requireDevice, androidUser, 
       const r = await client.shell(serial, ['am', 'start', '-W', '--user', 'current', '-a', action], { allowFailure: true });
       if (catalogIssue(r)) continue;
       try { assertShellSuccess(r); } catch { continue; }
-      if (action === 'android.settings.SETTINGS') vscode.window.showInformationMessage('В настройках панели выберите «Язык и ввод» или «Система → Языки».');
+      if (action === 'android.settings.SETTINGS') vscode.window.showInformationMessage('В настройках устройства выберите «Язык и ввод» или «Система → Языки».');
       return;
     }
-    throw new Error('Панель не открыла меню через ADB. Выберите язык в её системных настройках.');
+    throw new Error('Устройство не открыло меню через ADB. Выберите язык в системных настройках.');
   }
   async function selectList(before) {
     const items = ['ru-RU', 'en-US', 'en-GB', 'kk-KZ', 'de-DE', 'fr-FR', 'es-ES', 'zh-CN'].map(value => ({
@@ -37,7 +37,7 @@ function localeHandlers({ locales, client, context, requireDevice, androidUser, 
       let desired;
       if (mode === 'restore') {
         const choices = history.filter(row => row.tags !== before).map(row => ({ label: row.tags, description: new Date(row.at).toLocaleString(), tags: row.tags }));
-        if (!choices.length) { vscode.window.showInformationMessage('Для этой панели и пользователя пока нет других сохранённых локалей.'); return; }
+        if (!choices.length) { vscode.window.showInformationMessage('Для этого устройства и пользователя пока нет других сохранённых локалей.'); return; }
         desired = (await vscode.window.showQuickPick(choices, { title: 'Вернуть язык и регион · ' + serial }))?.tags;
       } else if (mode === 'region') {
         const region = new Intl.Locale(before.split(',')[0]).region;
@@ -45,7 +45,7 @@ function localeHandlers({ locales, client, context, requireDevice, androidUser, 
         if (value !== undefined) desired = withRegion(before, value);
       } else desired = await selectList(before);
       if (!desired || desired === before) return desired;
-      const message = 'Панель ' + serial + ' · пользователь ' + user + '\n' + before + ' → ' + desired +
+      const message = 'Устройство ' + serial + ' · пользователь ' + user + '\n' + before + ' → ' + desired +
         '\n' + localeDescription(desired) + '\nПриложения могут перезапуститься. Предыдущий список сохранится в профиле VS Code.';
       if (await confirm(message, 'Применить')) return desired;
     };
@@ -54,7 +54,7 @@ function localeHandlers({ locales, client, context, requireDevice, androidUser, 
         [{ tags, at: Date.now() }, ...history.filter(row => row.tags !== tags)].slice(0, 10)));
       if (!result) return;
       log('Локали · ' + serial + ' · ' + result.before + ' → ' + (result.current || 'нет ответа'));
-      if (result.state === 'unverified') vscode.window.showWarningMessage('Android принял запрос, но смена языка не подтверждена. Проверьте конфигурацию панели.');
+      if (result.state === 'unverified') vscode.window.showWarningMessage('Android принял запрос, но смена языка не подтверждена. Проверьте конфигурацию устройства.');
       else vscode.window.showInformationMessage((result.state === 'verified' ? 'Проверены новые локали Android · ' : 'Уже установлено · ') + result.current);
       return result;
     } catch (error) {

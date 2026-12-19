@@ -1,1 +1,1 @@
-{"version":"0.2.0","configurations":[{"name":"Запустить ADB Panel Studio","type":"extensionHost","request":"launch","args":["--extensionDevelopmentPath=${workspaceFolder}"],"outFiles":[]}]}
+{"version":"0.2.0","configurations":[{"name":"Запустить ADB Device Studio","type":"extensionHost","request":"launch","args":["--extensionDevelopmentPath=${workspaceFolder}"],"outFiles":[]}]}

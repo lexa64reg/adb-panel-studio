@@ -33,9 +33,9 @@ function localeDescription(tags) {
 }
 
 const reasons = {
-  USER: 'Прямая смена системного языка поддерживается только для активного пользователя 0. Для другого профиля откройте настройки панели.',
+  USER: 'Прямая смена системного языка поддерживается только для активного пользователя 0. Для другого профиля откройте настройки устройства.',
   ACCESS: 'Android не разрешил ADB shell менять конфигурацию. Нужны системные права на изменение языка и настроек.',
-  STALE: 'Язык изменился на панели после открытия формы. Откройте её заново.',
+  STALE: 'Язык изменился на устройстве после открытия формы. Откройте её заново.',
   INPUT: 'Android не принял теги локалей.',
   UNAVAILABLE: 'Эта прошивка не предоставила доступ к системным локалям через ADB.'
 };
@@ -68,9 +68,9 @@ class LocaleService {
     return report + '\n\nЯзык приложения требует Android 13+. Прямое изменение системной локали может быть запрещено для обычного пользователя ADB.';
   }
   async change(serial, selectedUser, choose, savePrevious) {
-    if (!serial) throw new Error('Выберите панель.');
+    if (!serial) throw new Error('Выберите устройство.');
     if (selectedUser !== 0) throw Object.assign(new Error(reasons.USER), { code: 'USER' });
-    if (this.busy.has(serial)) throw new Error('На этой панели уже открыта смена языка.');
+    if (this.busy.has(serial)) throw new Error('На этом устройстве уже открыта смена языка.');
     this.busy.add(serial);
     try {
       return await withDex(this.client, serial, this.helperPath, 'locale', async launch => {

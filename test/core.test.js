@@ -12,6 +12,7 @@ const { SnapshotStore } = require('../src/store');
 const { entries, validateCustomFile, interpolateArgs } = require('../src/catalog');
 const manifest = require('../package.json');
 require('./catalog-cases');
+require('./studio-cases');
 
 const ok = stdout => ({ code: 0, stdout, stderr: '', text: stdout.trim(), truncated: false });
 class FakeClient {

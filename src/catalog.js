@@ -11,21 +11,21 @@ const docs = {
   'Службы и диагностика': 'https://developer.android.com/tools/dumpsys'
 };
 function add(id, category, title, args, description, extra = {}) {
-  entries.push({ id, category, title, args, description: description || 'Вывод зависит от версии Android и прошивки панели.', kind: 'shell', ...extra });
+  entries.push({ id, category, title, args, description: description || 'Вывод зависит от версии Android и прошивки устройства.', kind: 'shell', ...extra });
 }
 function action(id, category, title, command, description, extra = {}) { add(id, category, title, [], description, { kind: 'action', action: command, ...extra }); }
 const param = (key, label, value = '', pattern) => ({ key, label, default: value, pattern });
 const pkg = param('package', 'Идентификатор приложения, например com.example.player', '', '^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*$');
 
 for (const [id, title, command, description] of [
-  ['url', 'Открыть ссылку в браузере панели', 'networkOpenUrl', 'HTTP/HTTPS, включая адреса локальной сети. URL передаётся Android через ACTION_VIEW.'],
+  ['url', 'Открыть ссылку в браузере устройства', 'networkOpenUrl', 'HTTP/HTTPS, включая адреса локальной сети. URL передаётся Android через ACTION_VIEW.'],
   ['browser', 'Выбрать браузер Android для ссылки', 'networkChooseBrowser', 'Предлагает приложения, которые умеют открывать обычные веб-ссылки.'],
   ['url-pc', 'Открыть ссылку в браузере компьютера', 'networkOpenPcUrl', 'Использует браузер компьютера по умолчанию. ADB не требуется.'],
-  ['wifi-connect', 'Подключить панель к Wi‑Fi', 'networkWifiConnect', 'Выбор SSID, защиты и ввод пароля в скрытом поле. Если мешает Ethernet, найдите wifi_always_requested.'],
-  ['wifi-scan', 'Найти Wi‑Fi-сети рядом с панелью', 'networkWifiScan', 'Запрашивает сканирование и показывает последние доступные результаты.'],
+  ['wifi-connect', 'Подключить устройство к Wi‑Fi', 'networkWifiConnect', 'Выбор SSID, защиты и ввод пароля в скрытом поле. Если мешает Ethernet, найдите wifi_always_requested.'],
+  ['wifi-scan', 'Найти Wi‑Fi-сети рядом с устройством', 'networkWifiScan', 'Запрашивает сканирование и показывает последние доступные результаты.'],
   ['wifi-enable', 'Включить или выключить Wi‑Fi', 'networkWifiToggle', 'Переключает Wi‑Fi и проверяет состояние, если ADB сохранился.'],
   ['wifi-info', 'Сведения Wi‑Fi и сохранённые сети', 'networkWifiInfo', 'Состояние, сетевые интерфейсы, адреса и маршруты.'],
-  ['wifi-settings', 'Открыть меню Wi‑Fi на панели', 'networkWifiSettings', 'Подходит в том числе для корпоративных и иных сетей, требующих экранных настроек.'],
+  ['wifi-settings', 'Открыть меню Wi‑Fi на устройстве', 'networkWifiSettings', 'Подходит в том числе для корпоративных и иных сетей, требующих экранных настроек.'],
   ['lan-configure', 'Настроить Ethernet: DHCP или статический IPv4', 'networkLanConfigure', 'IPv4, маска/префикс, шлюз, DNS; прямое применение требует доступа к службе Ethernet.'],
   ['lan-restore', 'Восстановить настройки LAN', 'networkLanRestore', 'Использует снимок, созданный перед прежним изменением этого интерфейса.'],
   ['lan-info', 'Сведения Ethernet: адреса, маршруты, DNS', 'networkLanInfo', 'Состояние интерфейсов, LinkProperties и дамп службы Ethernet.'],
@@ -48,12 +48,12 @@ for (const [id, title, args, description] of [
   ['product', 'Заводская локаль прошивки', ['getprop', 'ro.product.locale'], 'Значение по умолчанию. Реальную конфигурацию смотрите через am get-config.'],
   ['language-old', 'Язык на старых версиях Android', ['getprop', 'persist.sys.language'], 'Устаревшее свойство, на новых системах часто пусто.'],
   ['country-old', 'Страна на старых версиях Android', ['getprop', 'persist.sys.country'], 'Устаревший код региона. В современных версиях регион входит в тег локали.'],
-  ['help', 'Поддерживаемые команды службы locale', ['cmd', 'locale', 'help'], 'Показывает доступные на этой панели команды управления языками приложений.'],
+  ['help', 'Поддерживаемые команды службы locale', ['cmd', 'locale', 'help'], 'Показывает доступные на этом устройстве команды управления языками приложений.'],
   ['clock', 'Формат времени 12/24 часа', ['settings', '--user', '{user}', 'get', 'system', 'time_12_24'], 'При null Android использует формат локали.'],
   ['zone-auto', 'Автоматический выбор часового пояса', ['settings', 'get', 'global', 'auto_time_zone'], '1 — включён, 0 — выключен. Текущий пояс доступен в сводке.']
 ]) add('locale-' + id, LOCALE_CATEGORY, title, args, description, { access: id === 'help' ? 'appLocale' : undefined });
 for (const [id, title, settingsAction, description, access] of [
-  ['settings', 'Открыть настройки языка Android', 'LOCALE_SETTINGS', 'Смена языка и региона через меню активного пользователя панели.', 'firmware'],
+  ['settings', 'Открыть настройки языка Android', 'LOCALE_SETTINGS', 'Смена языка и региона через меню активного пользователя устройства.', 'firmware'],
   ['preferences', 'Открыть региональные настройки', 'REGIONAL_PREFERENCES_SETTINGS', 'Единицы температуры, первый день недели и другие варианты, доступные в прошивке.', 'regional'],
   ['date', 'Открыть настройки даты, времени и часового пояса', 'DATE_SETTINGS', 'Выбор часового пояса и режима синхронизации через меню Android.', 'firmware'],
   ['input', 'Открыть настройки клавиатуры и ввода', 'INPUT_METHOD_SETTINGS', 'Языки экранной клавиатуры могут отличаться от языка интерфейса.', 'firmware']
@@ -72,7 +72,7 @@ for (const format of ['12', '24', 'auto']) {
   add('locale-clock-' + format, LOCALE_CATEGORY, format === 'auto' ? 'Использовать формат времени локали' : 'Выбрать формат времени на ' + format + ' часов',
     ['settings', '--user', '{user}', ...args], 'Меняет формат времени выбранного пользователя без изменения самих часов.', { access: 'write', risk: 'change', verify: 'setting' });
 }
-add('locale-zone-set', LOCALE_CATEGORY, 'Задать часовой пояс', ['cmd', 'alarm', 'set-timezone', '{zone}'], 'Часовой пояс IANA для всей панели. При автоопределении Android может изменить его снова.', {
+add('locale-zone-set', LOCALE_CATEGORY, 'Задать часовой пояс', ['cmd', 'alarm', 'set-timezone', '{zone}'], 'Часовой пояс IANA для всего устройства. При автоопределении Android может изменить его снова.', {
   access: 'write', risk: 'change', verify: 'timezone', parameters: [param('zone', 'Часовой пояс IANA, например Europe/Moscow или Asia/Almaty', 'Europe/Moscow')]
 });
 
@@ -97,14 +97,14 @@ for (const [id, title, args, description] of [
   ['adb-mdns', 'Обнаруженные службы беспроводной отладки', ['mdns', 'services'], 'mDNS может быть недоступен в вашей сети или сборке ADB.'],
   ['adb-start-server', 'Запустить ADB-сервер', ['start-server'], 'Запускает локальную службу ADB, если она ещё не работает.']
 ]) add(id, 'Подключение', title, args, description, { kind: 'host' });
-action('connect', 'Подключение', 'Подключить панель по IP', 'adbPanel.connect', 'Введите IP и порт. После перехода с Ethernet на Wi-Fi используйте адрес wlan0 и реальный порт отладки.', { syntax: 'adb connect <IP>:<порт>' });
+action('connect', 'Подключение', 'Подключить устройство по IP', 'adbPanel.connect', 'Введите IP и порт. После перехода с Ethernet на Wi-Fi используйте адрес wlan0 и реальный порт отладки.', { syntax: 'adb connect <IP>:<порт>' });
 action('pair', 'Подключение', 'Сопряжение по коду Android', 'adbPanel.pair', 'Порт сопряжения отличается от порта подключения. Код не сохраняется.');
 action('usb-tcp', 'Подключение', 'Включить порт 5555 через USB', 'adbPanel.usbTcp', 'Сначала нужно рабочее USB-подключение. Используйте доверенную локальную сеть.');
 action('connection-help', 'Подключение', 'Нет устройства / unauthorized / offline', 'adbPanel.connectionHelp', 'Пошаговая помощь с кабелем, драйвером, авторизацией и сетевым портом.');
 add('adb-kill-server', 'Подключение', 'Остановить локальный ADB-сервер', ['kill-server'], 'Отключит все текущие ADB-сеансы этого компьютера.', { kind: 'host', risk: 'destructive' });
 
 for (const [id, title, property] of [
-  ['manufacturer', 'Производитель', 'ro.product.manufacturer'], ['model', 'Модель панели', 'ro.product.model'],
+  ['manufacturer', 'Производитель', 'ro.product.manufacturer'], ['model', 'Модель устройства', 'ro.product.model'],
   ['device-name', 'Код устройства', 'ro.product.device'], ['platform', 'Платформа / SoC', 'ro.board.platform'],
   ['hardware', 'Аппаратная платформа', 'ro.hardware'], ['android', 'Версия Android', 'ro.build.version.release'],
   ['api', 'Уровень Android API', 'ro.build.version.sdk'], ['security', 'Дата исправлений безопасности', 'ro.build.version.security_patch'],
@@ -112,13 +112,13 @@ for (const [id, title, property] of [
   ['build-type', 'Тип сборки user/userdebug/eng', 'ro.build.type'], ['debuggable', 'Признак отладочной сборки', 'ro.debuggable'],
   ['serial', 'Серийный номер Android', 'ro.serialno'], ['boot-ready', 'Завершение загрузки Android', 'sys.boot_completed'],
   ['timezone', 'Часовой пояс', 'persist.sys.timezone']
-]) add('info-' + id, 'Информация о панели', title, ['getprop', property], `Системное свойство ${property}. Пустой ответ означает, что оно не задано.`);
+]) add('info-' + id, 'Информация о устройства', title, ['getprop', property], `Системное свойство ${property}. Пустой ответ означает, что оно не задано.`);
 for (const [id, title, args] of [
   ['properties', 'Все системные свойства', ['getprop']], ['kernel', 'Версия ядра', ['uname', '-a']],
   ['uptime', 'Время работы', ['uptime']], ['date', 'Текущая дата и время', ['date']],
   ['identity', 'Права ADB shell', ['id']], ['current-user', 'Текущий Android-пользователь', ['am', 'get-current-user']],
   ['users', 'Все Android-пользователи', ['pm', 'list', 'users']]
-]) add('info-' + id, 'Информация о панели', title, args);
+]) add('info-' + id, 'Информация о устройства', title, args);
 
 for (const [id, title, args, description] of [
   ['size', 'Логический размер Android', ['wm', 'size'], 'Physical — базовое значение WindowManager, Override — принудительное. Это не проверка физического HDMI-тайминга.'],
@@ -138,7 +138,7 @@ action('display-reset', 'Экран 4K и DPI', 'Сбросить размер �
 action('display-restore', 'Экран 4K и DPI', 'Восстановить снимок экрана', 'adbPanel.displayRestore', 'Восстанавливает прежние size/density для того же транспорта и Android-пользователя.');
 add('rotation-lock', 'Экран 4K и DPI', 'Зафиксировать поворот', ['wm', 'user-rotation', 'lock', '{rotation}'], 'Сохраняет поворот относительно естественной ориентации. Доступность зависит от wm help.', { parameters: [param('rotation', 'Поворот: 0, 1, 2 или 3', '1', '^[0-3]$')], risk: 'change' });
 add('rotation-free', 'Экран 4K и DPI', 'Разрешить автоматический поворот', ['wm', 'user-rotation', 'free'], 'Приложение или производитель могут ограничивать ориентацию.', { risk: 'change' });
-add('brightness-set', 'Экран 4K и DPI', 'Установить яркость через DisplayManager', ['cmd', 'display', 'set-brightness', '{brightness}'], 'Число 0..1. Драйвер панели может не поддерживать управление подсветкой.', { parameters: [param('brightness', 'Яркость от 0 до 1', '0.7', '^(?:0(?:\\.\\d+)?|1(?:\\.0+)?)$')], risk: 'change' });
+add('brightness-set', 'Экран 4K и DPI', 'Установить яркость через DisplayManager', ['cmd', 'display', 'set-brightness', '{brightness}'], 'Число 0..1. Драйвер устройства может не поддерживать управление подсветкой.', { parameters: [param('brightness', 'Яркость от 0 до 1', '0.7', '^(?:0(?:\\.\\d+)?|1(?:\\.0+)?)$')], risk: 'change' });
 
 for (const [id, title, args, description] of [
   ['all', 'Все установленные пакеты пользователя', ['pm', 'list', 'packages', '--user', '{user}'], 'Включая системные и отключённые. Имена пакетов отличаются от названий под иконками.'],
@@ -196,10 +196,10 @@ for (const [id, title, change] of [
   ['off', 'Отключить постоянный запрос Wi-Fi', ['put', 'global', 'wifi_always_requested', '0']],
   ['reset', 'Сбросить wifi_always_requested по умолчанию', ['delete', 'global', 'wifi_always_requested']]
 ]) add('network-wifi-request-' + id, WIFI_CATEGORY, title, ['settings', ...change],
-  'Для всей панели, в том числе NVIDIA Shield. ' + (id === 'on' ? 'Запрашивает Wi-Fi при работающей LAN. Не меняет приоритет маршрутов и не гарантирует подключение.' :
+  'Для всего устройства, в том числе NVIDIA Shield. ' + (id === 'on' ? 'Запрашивает Wi-Fi при работающей LAN. Не меняет приоритет маршрутов и не гарантирует подключение.' :
     id === 'off' ? 'Устанавливает 0. Не выключает сам радиомодуль.' : 'Удаляет ключ. Для возврата исходного значения 0 или 1 выберите соответствующую команду.') +
     ' Сетевая отладка может прерваться.', { access: 'global', risk: 'change', verify: 'setting' });
-add('network-ping', 'Wi-Fi, Ethernet и сеть', 'Проверить доступность узла с панели', ['ping', '-c', '4', '{host}'], 'Проверяет маршрут и разрешение имени со стороны Android.', { parameters: [param('host', 'Адрес или DNS-имя', '192.168.1.1', '^[A-Za-z0-9_.:-]+$')] });
+add('network-ping', 'Wi-Fi, Ethernet и сеть', 'Проверить доступность узла с устройства', ['ping', '-c', '4', '{host}'], 'Проверяет маршрут и разрешение имени со стороны Android.', { parameters: [param('host', 'Адрес или DNS-имя', '192.168.1.1', '^[A-Za-z0-9_.:-]+$')] });
 
 for (const [id, title, args] of [
   ['cpu', 'Информация о CPU', ['cat', '/proc/cpuinfo']], ['memory', 'Состояние RAM', ['cat', '/proc/meminfo']],
@@ -238,11 +238,13 @@ for (const [id, title, args] of [
   ['log-snapshot', 'Последние 1500 строк logcat', ['logcat', '-d', '-v', 'threadtime', '-t', '1500']],
   ['crash', 'Буфер сбоев приложений', ['logcat', '-d', '-b', 'crash']]
 ]) add('diagnostics-' + id, 'Службы и диагностика', title, args);
-action('logcat', 'Службы и диагностика', 'Logcat в реальном времени', 'adbPanel.logcat', 'Поток журнала выбранной панели. Останавливается отдельной командой.');
+action('logcat', 'Службы и диагностика', 'Logcat в реальном времени', 'adbPanel.logcat', 'Поток журнала выбранного устройства. Останавливается отдельной командой.');
 action('stop-logcat', 'Службы и диагностика', 'Остановить поток logcat', 'adbPanel.stopLogcat', 'Останавливает клиент журнала без очистки Android-логов.');
 action('diagnostics', 'Службы и диагностика', 'Собрать отчёт диагностики', 'adbPanel.diagnostics', 'Свойства, экран, сеть, службы, процессы и логи в выбранную локальную папку.');
 action('bugreport', 'Службы и диагностика', 'Сохранить штатный bugreport', 'adbPanel.bugreport', 'Сбор может занимать несколько минут. Отчёт может содержать персональные данные.');
 add('reboot', 'Службы и диагностика', 'Перезагрузить панель', ['reboot'], 'Прервёт приложения и ADB-сеанс. Сетевой режим после загрузки может потребовать повторного включения.', { kind: 'device', risk: 'destructive' });
+
+require('./studio-catalog').extend(entries);
 
 function validateCustomFile(data) {
   if (!data || !Array.isArray(data.commands)) throw new Error('В JSON требуется объект с массивом commands.');

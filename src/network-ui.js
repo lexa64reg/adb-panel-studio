@@ -15,11 +15,11 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
   async function networkTransition(serial, action) {
     if (!selectedNetwork(serial)) return true;
     const active = state.resolution?.model.status === 'active' && state.resolution.model.serial === serial && !state.resolution.review;
-    return confirm(action + '. Сетевое подключение ADB может оборваться; заранее держите доступ к панели.' + (active ? ' На этой панели сейчас записывается диагностическая сессия.' : ''), 'Продолжить');
+    return confirm(action + '. Сетевое подключение ADB может оборваться; заранее держите доступ к устройству.' + (active ? ' На этом устройстве сейчас записывается диагностическая сессия.' : ''), 'Продолжить');
   }
   async function panelUrl(pickBrowser) {
     const serial = await requireDevice(); if (!serial) return;
-    const value = await input('Открыть HTTP/HTTPS на Android-панели', '', validator(webUrl)); if (value === undefined) return;
+    const value = await input('Открыть HTTP/HTTPS на Android-устройства', '', validator(webUrl)); if (value === undefined) return;
     const url = webUrl(value), user = await androidUser(serial);
     const browsers = await network.browsers(serial, user, url);
     let pkg = browsers.preferred;
@@ -28,14 +28,14 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
       else if (browsers.packages.length || pickBrowser) {
         const choices = browsers.packages.map(p => ({ label: (p === browsers.preferred ? '$(check) ' : '') + (BROWSERS[p] || p), description: BROWSERS[p] ? p : undefined, pkg: p }));
         choices.push({ label: 'Обработчик Android', description: 'Android может предложить выбор приложения', pkg: null });
-        const chosen = await vscode.window.showQuickPick(choices, { title: 'Открыть ссылку на панели · Android user ' + user, matchOnDescription: true });
+        const chosen = await vscode.window.showQuickPick(choices, { title: 'Открыть ссылку на устройстве · Android user ' + user, matchOnDescription: true });
         if (!chosen) return;
         pkg = chosen.pkg;
       }
     }
     const result = await network.openUrl(serial, user, url, pkg);
     log('Ссылка открыта на ' + serial + ': ' + result.origin + (pkg ? ' · ' + pkg : ' · обработчик Android'));
-    vscode.window.showInformationMessage('Ссылка передана браузеру панели.');
+    vscode.window.showInformationMessage('Ссылка передана браузеру устройства.');
     return result;
   }
   async function pcUrl() {
@@ -46,21 +46,21 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
     const serial = pinned || await requireDevice(); if (!serial) return;
     const component = kind === 'lan' ? String(configuration().get('ethernetSettingsComponent', '')).trim() : '';
     const result = await network.openSettings(serial, kind, component);
-    if (!result.direct) vscode.window.showInformationMessage('Открыто общее меню настроек. На панели выберите «Сеть и Интернет» → ' + (kind === 'lan' ? 'Ethernet / LAN.' : 'Wi‑Fi.'));
+    if (!result.direct) vscode.window.showInformationMessage('Открыто общее меню настроек. На устройстве выберите «Сеть и Интернет» → ' + (kind === 'lan' ? 'Ethernet / LAN.' : 'Wi‑Fi.'));
     return result;
   }
   async function wifiConnect() {
     const serial = await requireDevice(); if (!serial) return;
     const caps = await network.wifiCapabilities(serial);
     if (!caps.connect) {
-      if (await vscode.window.showInformationMessage('Прошивка не объявляет cmd wifi connect-network. Можно подключить сеть в меню панели.', 'Открыть настройки Wi‑Fi') === 'Открыть настройки Wi‑Fi') return openSettings('wifi', serial);
+      if (await vscode.window.showInformationMessage('Прошивка не объявляет cmd wifi connect-network. Можно подключить сеть в меню устройства.', 'Открыть настройки Wi‑Fi') === 'Открыть настройки Wi‑Fi') return openSettings('wifi', serial);
       return;
     }
     let selected;
     for (let scan = 0; scan < 2; scan++) {
       const networks = await progress('ADB: список сетей Wi‑Fi', () => network.wifiScan(serial, caps, scan > 0));
       const choices = networks.map(p => ({ label: p.ssid, description: `${p.signal} dBm · ${p.frequency} МГц`, detail: p.types.map(t => WIFI_TYPES[t]).join(' / ') || p.flags, row: p }));
-      choices.push({ label: '$(edit) Ввести SSID вручную', action: 'manual' }, { label: '$(settings-gear) Открыть настройки Wi‑Fi панели', action: 'settings' });
+      choices.push({ label: '$(edit) Ввести SSID вручную', action: 'manual' }, { label: '$(settings-gear) Открыть настройки Wi‑Fi устройства', action: 'settings' });
       if (caps.scan && caps.scanResults && scan === 0) choices.unshift({ label: '$(refresh) Обновить сканирование', action: 'scan' });
       selected = await vscode.window.showQuickPick(choices, { title: 'Подключить Wi‑Fi · ' + serial, matchOnDescription: true, matchOnDetail: true });
       if (!selected) return;
@@ -71,7 +71,7 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
     if (ssid === undefined) return;
     const types = selected.row ? selected.row.types.filter(t => caps.types.includes(t)) : caps.types;
     if (!types.length) {
-      if (await vscode.window.showInformationMessage('Для этой сети нужен тип защиты, который ADB не объявляет. Используйте настройки панели.', 'Открыть настройки Wi‑Fi') === 'Открыть настройки Wi‑Fi') return openSettings('wifi', serial);
+      if (await vscode.window.showInformationMessage('Для этой сети нужен тип защиты, который ADB не объявляет. Используйте настройки устройства.', 'Открыть настройки Wi‑Fi') === 'Открыть настройки Wi‑Fi') return openSettings('wifi', serial);
       return;
     }
     const security = types.length === 1 ? { type: types[0] } : await vscode.window.showQuickPick(types.map(type => ({ label: WIFI_TYPES[type], type })), { title: 'Защита Wi‑Fi · ' + ssid });
@@ -91,7 +91,7 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
     try {
       const result = await progress('ADB: подключение к Wi‑Fi', () => network.connectWifi(serial, caps, { ssid, type: security.type, password, hidden }));
       log('Wi‑Fi · ' + serial + ': ' + (result.state === 'connected' ? 'подключение к выбранному SSID подтверждено' : result.reason));
-      if (result.state === 'connected') vscode.window.showInformationMessage('Панель подключена к Wi‑Fi «' + ssid + '».');
+      if (result.state === 'connected') vscode.window.showInformationMessage('Устройство подключено к Wi‑Fi «' + ssid + '».');
       else vscode.window.showInformationMessage(result.reason);
       await refreshDevices(); return result;
     } catch (error) {
@@ -112,7 +112,7 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
   async function wifiScan() {
     const serial = await requireDevice(); if (!serial) return;
     const caps = await network.wifiCapabilities(serial);
-    if (!caps.scanResults) throw new Error('Прошивка не объявляет список сканирования ADB. Откройте настройки Wi‑Fi на панели.');
+    if (!caps.scanResults) throw new Error('Прошивка не объявляет список сканирования ADB. Откройте настройки Wi‑Fi на устройстве.');
     const devices = await progress('ADB: сканирование Wi‑Fi', () => network.wifiScan(serial, caps, true));
     return showText('Видимые сети Wi‑Fi · ' + serial, devices.map(p => `${p.ssid} · ${p.signal} dBm · ${p.frequency} МГц · ${p.types.map(t => WIFI_TYPES[t]).join(' / ') || p.flags}`).join('\n') || 'Список пуст. Проверьте, включён ли Wi‑Fi; Android может ограничивать частоту сканирования.');
   }
@@ -125,7 +125,7 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
     return vscode.window.showQuickPick([
       { label: 'Обычный ADB shell', description: 'Права определяет прошивка', su: false },
       { label: 'Использовать существующий su', description: 'Только уже настроенный root', su: true },
-      ...(allowMenu ? [{ label: 'Подготовить параметры для меню панели', description: 'Ввод вручную в настройках производителя', menu: true }] : [])
+      ...(allowMenu ? [{ label: 'Подготовить параметры для меню устройства', description: 'Ввод вручную в настройках производителя', menu: true }] : [])
     ], { title: 'Способ настройки Ethernet' });
   }
   async function lanPlan(before = {}) {
@@ -134,7 +134,7 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
     const selected = await vscode.window.showQuickPick(options, { title: 'Режим Ethernet / LAN', placeHolder: before.mode ? 'Текущая конфигурация: ' + before.mode : undefined });
     if (!selected) return;
     if (selected.mode === 'DHCP') return { mode: 'DHCP' };
-    const ip = await input('IPv4-адрес панели', before.ip || '', validator(hostV4)); if (ip === undefined) return;
+    const ip = await input('IPv4-адрес устройства', before.ip || '', validator(hostV4)); if (ip === undefined) return;
     const prefix = await input('Префикс или маска, например 24 или 255.255.255.0', String(before.prefix ?? 24), validator(prefixLength)); if (prefix === undefined) return;
     const gateway = await input('IPv4-шлюз; можно оставить пустым', before.gateway || '', validator(v => { if (v.trim()) hostV4(v); })); if (gateway === undefined) return;
     const dns = await input('DNS через запятую; можно оставить пустым', (before.dns || []).join(', '), validator(parseDns)); if (dns === undefined) return;
@@ -146,7 +146,7 @@ function networkHandlers({ network, requireDevice, androidUser, state, showText,
         'Режим IP: Статический', 'IP: ' + plan.ip, 'Длина префикса: ' + plan.prefix, 'Маска: ' + dottedMask(plan.prefix),
         'Шлюз: ' + (plan.gateway || 'пусто'), 'DNS: ' + (plan.dns.join(', ') || 'пусто')
       ].join('\n');
-      await showText('Параметры для ручного ввода Ethernet', text + '\n\nВведите эти значения в меню панели и нажмите «Сохранить».');
+      await showText('Параметры для ручного ввода Ethernet', text + '\n\nВведите эти значения в меню устройства и нажмите «Сохранить».');
     }
     return openSettings('lan', serial);
   }

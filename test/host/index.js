@@ -17,7 +17,7 @@ async function run() {
   const registered = await vscode.commands.getCommands(true);
   check(declared.every(c => registered.includes(c)), 'All manifest commands are registered (' + declared.length + ')');
   check(api.state.devices.length === 1 && api.state.serial === 'MOCK_SERIAL', 'Device discovery selects the single mock transport');
-  check(api.state.catalog.filter(c => !c.custom).length === 199, '199 built-in catalog entries are loaded');
+  check(api.state.catalog.filter(c => !c.custom).length === 538, '538 built-in catalog entries are loaded');
   await vscode.commands.executeCommand('workbench.view.extension.adbPanel');
   check(true, 'Activity-bar container and native tree views open');
   await vscode.commands.executeCommand('adbPanel.catalog.focus');
@@ -52,7 +52,7 @@ async function run() {
     const appCommand = await vscode.env.clipboard.readText();
     check(appCommand.includes('get-app-locales') && appCommand.includes(apps[0].package) && appCommand.includes('--user') && !appCommand.includes('current'),
       'Application locale shortcut uses the package and profile from the app list');
-    await assert.rejects(api.runEntry(entry('locale-app-get'), true, { ...apps[0], serial: 'other' }), /Панель или профиль/);
+    await assert.rejects(api.runEntry(entry('locale-app-get'), true, { ...apps[0], serial: 'other' }), /Устройство или профиль/);
     check(await vscode.env.clipboard.readText() === appCommand, 'Stale package selections cannot cross Android transports');
     api.state.devices = []; api.state.serial = '';
     await api.runEntry(api.state.catalog.find(c => c.id === 'display-size'), true);
@@ -108,6 +108,20 @@ async function run() {
   const settings = await api.network.openSettings(serialForNetwork, 'lan');
   check(!settings.direct && settings.target === 'android.settings.WIRELESS_SETTINGS', 'When Ethernet settings are unavailable, Android general network settings open');
   await api.refreshDevices(true);
+  check(extension.packageJSON.displayName === 'ADB Device Studio', 'Rebranding retains the original extension identity');
+  await vscode.commands.executeCommand('adbPanel.studio.focus');
+  const supportReport = await vscode.commands.executeCommand('adbPanel.capabilities');
+  check(supportReport?.getText().includes('Android API 30') && api.state.caps.uid === '2000', 'Capabilities run read-only probes for the active transport');
+  for (const [command,marker] of [['remote','exec-out|screencap|-p'],['monitor','@@ADB_STUDIO_CPU'],['logViewer','logcat|-v|threadtime|-T|1']]) {
+    await vscode.commands.executeCommand('adbPanel.'+command);
+    let seen=false;
+    for (let i=0;i<60&&!seen;i++) {
+      await new Promise(resolve=>setTimeout(resolve,150));
+      seen=(await fs.readFile(process.env.ADB_PANEL_MOCK_LOG,'utf8')).includes(marker);
+    }
+    check(seen,'Installed webview starts and communicates with mock ADB · '+command);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  }
   await vscode.commands.executeCommand('adbPanel.showOutput');
   const report = { vscode: vscode.version, passed: results.length, results, androidDeviceUsed: false, resolutionDirectory: resolution.directory, diagnosticArchive: zipPath };
   if (process.env.ADB_PANEL_HOST_REPORT) await fs.writeFile(process.env.ADB_PANEL_HOST_REPORT, JSON.stringify(report, null, 2), 'utf8');

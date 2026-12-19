@@ -1,5 +1,6 @@
 """Exercise the Java bridge against JVM fixtures without an Android device."""
 import argparse
+import base64
 import ipaddress
 import json
 import os
@@ -60,6 +61,15 @@ def main():
         assert execute(locale, "set", "fr-FR", "ru-RU", code=2) == ["STALE"]
         for tags in ("", "ru-RU,ru-RU", "ru-RU,,en-US", "und", "bad!"):
             assert execute(locale, "set", "en-US", tags, code=2) == ["INPUT"]
+        encoded = base64.b64encode("Привет!\n一👋".encode("utf-8")) + b"\n"
+        for denied in (False, True):
+            output = subprocess.run([jdk("java"), "-cp", classes, "-Dfixture.user=10",
+                                     f"-Dfixture.denyWrites={str(denied).lower()}", "adbpanel.TextCtl"],
+                                    input=encoded, capture_output=True)
+            assert output.returncode == (2 if denied else 0), output
+            assert (b"ADB_DEVICE_CLIP_WRITTEN" in output.stdout) != denied
+            assert encoded.strip() not in output.stdout + output.stderr
+    print("Unicode input: UTF-8, multi-user targeting and clipboard denial passed.")
     print("Locale bridge: change, restore, user, stale input and permission checks passed.")
     print("Ethernet bridge: static and DHCP, readback, interface isolation, permission and input errors passed.")
 

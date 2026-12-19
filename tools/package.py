@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 def build(root: Path, destination: Path) -> Path:
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
     assert (root / manifest["main"]).is_file(), "Missing extension entry point"
-    for kind in ("ethernet", "locale"):
+    for kind in ("ethernet", "locale", "text"):
         helper = root / "assets" / f"{kind}-helper.dex"
         digest = (helper.parent / (helper.name + ".sha256")).read_text(encoding="ascii").split()[0]
         if hashlib.sha256(helper.read_bytes()).hexdigest() != digest:
@@ -54,7 +54,7 @@ def build(root: Path, destination: Path) -> Path:
 
     content_ns = "http://schemas.openxmlformats.org/package/2006/content-types"
     content = ET.Element("Types", {"xmlns": content_ns})
-    for extension, mime in {"json": "application/json", "js": "application/javascript", "md": "text/markdown", "svg": "image/svg+xml", "txt": "text/plain", "ps1": "text/plain", "dex": "application/octet-stream", "sha256": "text/plain", "vsixmanifest": "text/xml"}.items():
+    for extension, mime in {"css": "text/css", "json": "application/json", "js": "application/javascript", "md": "text/markdown", "svg": "image/svg+xml", "txt": "text/plain", "ps1": "text/plain", "dex": "application/octet-stream", "sha256": "text/plain", "vsixmanifest": "text/xml"}.items():
         ET.SubElement(content, "Default", {"Extension": extension, "ContentType": mime})
     content_xml = ET.tostring(content, encoding="utf-8", xml_declaration=True)
     files = [p for p in root.rglob("*") if p.is_file() and p.relative_to(root).parts[0] in {"src", "assets", "schemas", "companion", "docs"}]
@@ -78,6 +78,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     metadata = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
-    output = args.output or root.parent / f"{metadata['name']}-{metadata['version']}.vsix"
+    output = args.output or root.parent / f"adb-device-studio-{metadata['version']}.vsix"
     result = build(root, output.resolve())
     print(f"VSIX: {result}\nSize: {result.stat().st_size} bytes")

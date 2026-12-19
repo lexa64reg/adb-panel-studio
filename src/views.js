@@ -1,6 +1,8 @@
 'use strict';
 const vscode = require('vscode');
 const { entries } = require('./catalog');
+const { groups } = require('./studio-catalog');
+const { support } = require('./capabilities');
 const { accessFor, syntaxFor } = require('./catalog-support');
 
 class Tree {
@@ -21,12 +23,20 @@ class Tree {
 class DevicesView extends Tree {
   constructor(state) { super(); this.state = state; }
   getChildren() {
-    return this.state.devices.map(d => ({ id: 'device:' + d.serial, label: d.model || d.serial,
+    return this.state.devices.map(d => ({ id: 'device:' + d.serial, label: this.state.names?.[d.serial]?.name || d.model || d.serial,
       description: (d.serial === this.state.serial ? '✓ ' : '') + (d.model ? d.serial + ' · ' : '') + d.state,
-      tooltip: `${d.serial}\n${d.state}\n${d.network ? 'Сеть' : 'USB / локальный транспорт'}`,
+      tooltip: `${[this.state.names?.[d.serial]?.name,this.state.names?.[d.serial]?.group,this.state.names?.[d.serial]?.note].filter(Boolean).join(' · ')}\n${d.serial}\n${d.state}\n${d.network ? 'Сеть' : 'USB / локальный транспорт'}`,
       icon: d.state === 'device' ? (d.network ? 'radio-tower' : 'plug') : 'warning',
       contextValue: d.network ? 'adbNetworkDevice' : 'adbUsbDevice', serial: d.serial,
       command: { command: 'adbPanel.selectDevice', title: 'Выбрать', arguments: [d] } }));
+  }
+}
+class StudioView extends Tree {
+  getChildren(node) {
+    if (node) return node.children || [];
+    return groups.map(([id,label,icon,actions])=>({id,label,icon,expanded:id==='control',children:actions.map(([key,title,symbol])=>({
+      id:'tool:'+key,label:title,icon:symbol,command:{command:'adbPanel.'+key,title}
+    }))}));
   }
 }
 class ActionsView extends Tree {
@@ -79,11 +89,11 @@ class NetworkView extends Tree {
     const group = (id, label, icon, rows) => ({ id, label, icon, expanded: true, children: rows.map(([name, title, symbol]) => ({ id: name, label: title, icon: symbol, command: { command: 'adbPanel.' + name, title } })) });
     return [
       group('network-browser', 'Ссылки', 'globe', [
-        ['networkOpenUrl', 'Открыть ссылку на панели', 'link-external'], ['networkChooseBrowser', 'Выбрать браузер на панели', 'browser'],
+        ['networkOpenUrl', 'Открыть ссылку на устройстве', 'link-external'], ['networkChooseBrowser', 'Выбрать браузер на устройстве', 'browser'],
         ['networkOpenPcUrl', 'Открыть ссылку на ПК', 'device-desktop']]),
       group('network-wifi', 'Wi‑Fi', 'radio-tower', [
         ['networkWifiConnect', 'Подключить к Wi‑Fi', 'plug'], ['networkWifiScan', 'Найти сети', 'search'], ['networkWifiToggle', 'Включить / выключить Wi‑Fi', 'debug-disconnect'],
-        ['networkWifiInfo', 'Состояние и сохранённые сети', 'info'], ['networkWifiSettings', 'Открыть настройки Wi‑Fi панели', 'settings-gear']]),
+        ['networkWifiInfo', 'Состояние и сохранённые сети', 'info'], ['networkWifiSettings', 'Открыть настройки Wi‑Fi устройства', 'settings-gear']]),
       { id: 'wifi-coexistence', label: 'Wi-Fi при активном Ethernet', icon: 'radio-tower',
         children: entries.filter(e => e.id.startsWith('network-wifi-request') || e.id === 'network-wifi-ip').map(e => ({
           id: 'quick:' + e.id, label: e.title, icon: e.risk ? 'edit' : 'info', tooltip: e.description + '\n' + accessFor(e).hint,
@@ -91,7 +101,7 @@ class NetworkView extends Tree {
         })) },
       group('network-lan', 'Ethernet / LAN', 'circuit-board', [
         ['networkLanConfigure', 'Настроить DHCP / статический IP', 'edit'], ['networkLanInfo', 'Адреса, маршруты и DNS', 'info'],
-        ['networkLanRestore', 'Восстановить прежние параметры', 'history'], ['networkLanSettings', 'Открыть настройки Ethernet панели', 'settings-gear']])
+        ['networkLanRestore', 'Восстановить прежние параметры', 'history'], ['networkLanSettings', 'Открыть настройки Ethernet устройства', 'settings-gear']])
     ];
   }
 }
@@ -109,7 +119,8 @@ class AppsView extends Tree {
 class CatalogView extends Tree {
   constructor(state) { super(); this.state = state; }
   commandNode(entry, favorite = false) {
-    return { id: (favorite ? 'favorite:' : 'catalog:') + entry.id, label: entry.title, description: entry.custom ? 'своя' : accessFor(entry).label, icon: entry.kind === 'action' ? 'tools' : entry.risk ? 'warning' : 'terminal',
+    const state = support(entry,this.state.caps);
+    return { id: (favorite ? 'favorite:' : 'catalog:') + entry.id, label: entry.title, description: entry.custom ? 'своя' : [state,accessFor(entry).label].filter(Boolean).join(' · '), icon: state==='проверено'?'pass': entry.kind === 'action' ? 'tools' : entry.risk ? 'warning' : 'terminal',
       tooltip: [entry.description, accessFor(entry).hint, syntaxFor(entry)].filter(Boolean).join('\n\n'),
       command: { command: 'adbPanel.catalogAction', title: entry.title, arguments: [entry] } };
   }
@@ -143,4 +154,4 @@ class FilesView extends Tree {
     }
   }
 }
-module.exports = { DevicesView, ActionsView, ResolutionView, NetworkView, AppsView, CatalogView, FilesView };
+module.exports = { StudioView, DevicesView, ActionsView, ResolutionView, NetworkView, AppsView, CatalogView, FilesView };

@@ -12,6 +12,9 @@ const { ResolutionSession, STAGES } = require('./resolution');
 const { NetworkService } = require('./network');
 const { networkHandlers } = require('./network-ui');
 const { LocaleService, localeList } = require('./locale');
+const { StudioView } = require('./views');
+const { studioTools } = require('./studio');
+const { support, inspect } = require('./capabilities');
 const { localeHandlers } = require('./locale-ui');
 const { accessNotice, accessFor, syntaxFor, catalogIssue, timeZone, verificationFor, readValue, describeValue } = require('./catalog-support');
 const { entries, docs, validateCustomFile, interpolateArgs } = require('./catalog');
@@ -19,7 +22,7 @@ const { DevicesView, ActionsView, ResolutionView, NetworkView, AppsView, Catalog
 let live;
 
 async function activate(context) {
-  const output = vscode.window.createOutputChannel('ADB Panel Studio');
+  const output = vscode.window.createOutputChannel('ADB Device Studio');
   const log = line => output.appendLine(line);
   const configuration = () => vscode.workspace.getConfiguration('adbPanel');
   const defaultFile = name => vscode.Uri.file(path.join(os.homedir(), 'Downloads', name));
@@ -33,6 +36,7 @@ async function activate(context) {
     snapshotDirectory: path.join(context.globalStorageUri.fsPath, 'ethernet-snapshots')
   });
   const state = {
+    names: context.globalState.get('studioNames',{}), caps: undefined,
     devices: [], serial: context.globalState.get('serial', ''), apps: [], appsLoaded: false,
     userId: null, preferredUser: null, appFilter: { text: '', kind: 'all' }, fileRoot: context.globalState.get('fileRoot', '/sdcard'),
     catalog: [...entries], favorites: context.globalState.get('favorites', []), revision: 0,
@@ -48,7 +52,9 @@ async function activate(context) {
   const catalogTree = vscode.window.createTreeView('adbPanel.catalog', { treeDataProvider: catalogView, showCollapseAll: true });
   catalogTree.message = accessNotice;
   context.subscriptions.push(catalogTree);
-  for (const [id, provider] of [['adbPanel.devices', devicesView], ['adbPanel.resolution', resolutionView], ['adbPanel.network', networkView], ['adbPanel.actions', actionsView], ['adbPanel.files', filesView]]) {
+  const studioView = new StudioView();
+  context.subscriptions.push(studioView);
+  for (const [id, provider] of [['adbPanel.devices', devicesView], ['adbPanel.resolution', resolutionView], ['adbPanel.network', networkView], ['adbPanel.actions', actionsView], ['adbPanel.studio', studioView]]) {
     context.subscriptions.push(vscode.window.registerTreeDataProvider(id, provider));
   }
   context.subscriptions.push(output, status, appsTree, devicesView, actionsView, resolutionView, networkView, appsView, filesView, catalogView);
@@ -56,16 +62,33 @@ async function activate(context) {
   function updateStatus() {
     const selected = state.devices.find(d => d.serial === state.serial && d.state === 'device');
     status.text = selected ? '$(plug) ADB: ' + (selected.model || selected.serial) : '$(debug-disconnect) ADB: подключить';
-    status.tooltip = selected ? `${selected.serial}\nНажмите для выбора панели` : 'Устройство не выбрано или не готово. Нажмите для подключения.';
+    status.tooltip = selected ? `${selected.serial}\nНажмите для выбора устройства` : 'Устройство не выбрано или не готово. Нажмите для подключения.';
     status.show();
     appsTree.message = state.appsLoaded ? `${state.serial} · Android user ${state.userId} · ${state.apps.length} пакетов` : undefined;
   }
+  let detection;
+  function autoDetect() {
+    const serial=state.serial;
+    if (!configuration().get('autoDetect',true) || !state.devices.some(d=>d.serial===serial&&d.state==='device')) return;
+    if (state.caps?.serial===serial || detection?.serial===serial) return;
+    detection?.ctrl.abort();
+    const job={serial,ctrl:new AbortController()};
+    detection=job;
+    inspect(client,serial,job.ctrl.signal).then(result=>{
+      if (job===detection && state.serial===serial && !state.caps) {
+        state.caps=result; catalogView.refresh();
+      }
+    }).catch(()=>{}).finally(()=>{if(job===detection)detection=undefined;});
+  }
+  const stopDetection=()=>{detection?.ctrl.abort();detection=undefined;};
+  context.subscriptions.push({dispose:stopDetection});
   async function setSerial(serial) {
     if (state.serial !== serial) {
+      state.caps = undefined; catalogView.refresh();
       state.serial = serial; state.apps = []; state.appsLoaded = false; state.userId = null; state.preferredUser = null; state.revision++;
       await context.globalState.update('serial', serial); appsView.refresh(); filesView.refresh();
     }
-    devicesView.refresh(); updateStatus();
+    devicesView.refresh(); updateStatus(); autoDetect();
   }
   let refreshing;
   async function refreshDevices(showError = false) {
@@ -79,10 +102,13 @@ async function activate(context) {
         const ready = state.devices.filter(d => d.state === 'device');
         if (!state.serial && ready.length === 1) await setSerial(ready[0].serial);
         const nowReady = state.devices.some(d => d.serial === state.serial && d.state === 'device');
+        if (nowReady) autoDetect(); else stopDetection();
+        if (!nowReady && state.caps) { state.caps = undefined; catalogView.refresh(); }
         if (previousReady !== nowReady) { filesView.refresh(); if (!nowReady) { state.apps = []; state.appsLoaded = false; state.revision++; appsView.refresh(); } }
         devicesView.refresh(); updateStatus();
         return state.devices;
       } catch (error) {
+        stopDetection(); state.caps=undefined; catalogView.refresh();
         if (state.lastDeviceError !== error.message) log('Подключение: ' + error.message);
         state.lastDeviceError = error.message; state.devices = []; devicesView.refresh(); filesView.refresh(); updateStatus();
         if (showError) throw error;
@@ -96,12 +122,12 @@ async function activate(context) {
     if (device?.serial) {
       const found = state.devices.find(d => d.serial === device.serial);
       if (found?.state === 'device') { await setSerial(found.serial); return found.serial; }
-      const message = found?.state === 'unauthorized' ? 'Подтвердите RSA-разрешение отладки на экране Android-панели.' : 'Устройство не готово. Проверьте кабель, сетевой порт и состояние отладки.';
+      const message = found?.state === 'unauthorized' ? 'Подтвердите RSA-разрешение отладки на экране Android-устройства.' : 'Устройство не готово. Проверьте кабель, сетевой порт и состояние отладки.';
       await vscode.window.showInformationMessage(message); return undefined;
     }
     const choices = state.devices.map(d => ({ label: (d.serial === state.serial ? '$(check) ' : '') + (d.model || d.serial), description: d.state + (d.model ? ' · ' + d.serial : ''), device: d }));
     choices.push({ label: '$(plug) Подключить по IP', action: 'adbPanel.connect' }, { label: '$(key) Сопряжение по коду', action: 'adbPanel.pair' }, { label: '$(question) Помощь с подключением', action: 'adbPanel.connectionHelp' });
-    const choice = await vscode.window.showQuickPick(choices, { title: 'ADB: устройство', placeHolder: 'USB и сеть — отдельные транспорты одной панели' });
+    const choice = await vscode.window.showQuickPick(choices, { title: 'ADB: устройство', placeHolder: 'USB и сеть — отдельные подключения одного устройства' });
     if (choice?.action) { await vscode.commands.executeCommand(choice.action); return undefined; }
     if (choice?.device) return chooseDevice(choice.device);
     return undefined;
@@ -123,7 +149,7 @@ async function activate(context) {
   const validator = fn => value => { try { fn(value); return undefined; } catch (error) { return error.message; } };
 
   async function connect() {
-    const address = await input('IP и порт подключения панели', context.globalState.get('lastEndpoint', ''), validator(v => parseEndpoint(v, 5555)));
+    const address = await input('IP и порт подключения устройства', context.globalState.get('lastEndpoint', ''), validator(v => parseEndpoint(v, 5555)));
     if (address === undefined) return;
     const endpoint = parseEndpoint(address, 5555);
     const result = await client.run(['connect', endpoint]);
@@ -136,7 +162,7 @@ async function activate(context) {
   async function pair() {
     const address = await input('IP:порт СОПРЯЖЕНИЯ из окна с кодом', '', validator(v => parseEndpoint(v)));
     if (address === undefined) return;
-    const code = await vscode.window.showInputBox({ title: 'Код сопряжения с экрана панели', password: true, ignoreFocusOut: true, validateInput: v => /^\d{6}$/.test(v) ? undefined : 'Обычно используется шестизначный код.' });
+    const code = await vscode.window.showInputBox({ title: 'Код сопряжения с экрана устройстве', password: true, ignoreFocusOut: true, validateInput: v => /^\d{6}$/.test(v) ? undefined : 'Обычно используется шестизначный код.' });
     if (code === undefined) return;
     const result = await client.run(['pair', parseEndpoint(address)], { input: code, timeoutMs: 60000 });
     showResult(result);
@@ -147,13 +173,13 @@ async function activate(context) {
   async function usbTcp() {
     await refreshDevices(true);
     const usb = state.devices.filter(d => d.state === 'device' && !d.network && !d.serial.startsWith('emulator-'));
-    if (!usb.length) throw new Error('Сначала подключите панель по USB и подтвердите отладку. Готовых USB-устройств нет.');
-    const selected = usb.length === 1 ? usb[0] : (await vscode.window.showQuickPick(usb.map(d => ({ label: d.model || d.serial, device: d })), { title: 'Выберите USB-панель' }))?.device;
+    if (!usb.length) throw new Error('Сначала подключите устройство по USB и подтвердите отладку. Готовых USB-устройств нет.');
+    const selected = usb.length === 1 ? usb[0] : (await vscode.window.showQuickPick(usb.map(d => ({ label: d.model || d.serial, device: d })), { title: 'Выберите USB-устройство' }))?.device;
     if (!selected) return;
     const addresses = await client.shell(selected.serial, ['ip', '-4', 'addr']); showResult(addresses);
     const result = await client.run(['tcpip', '5555'], { serial: selected.serial }); showResult(result);
     await refreshDevices();
-    if (await vscode.window.showInformationMessage('Порт 5555 включён. Найдите IP панели в журнале ADB и подключитесь к нему в доверенной локальной сети.', 'Подключить по IP') === 'Подключить по IP') await connect();
+    if (await vscode.window.showInformationMessage('Порт 5555 включён. Найдите IP устройства в журнале ADB и подключитесь к нему в доверенной локальной сети.', 'Подключить по IP') === 'Подключить по IP') await connect();
   }
   async function loadApps() {
     const serial = await requireDevice(); if (!serial) return;
@@ -189,12 +215,18 @@ async function activate(context) {
       { label: '$(play) Запустить приложение', action: 'launch' }, { label: '$(list-selection) Выбрать launcher-активность', action: 'activity' },
       { label: '$(terminal) Запустить по точному компоненту', action: 'component' }, { label: '$(info) Информация, версия, разрешения', action: 'info' },
       { label: '$(globe) Язык приложения', description: 'Android 13+', action: 'locale' },
+      { label: '$(cloud-download) Экспорт APK и Split APK', action: 'apkExport' },
+      { label: '$(shield) Разрешения и AppOps', action: 'appPermission' },
+      { label: '$(history) Причины завершения процесса', action: 'exit-info' },
+      { label: '$(trash) Очистить только кеш', action: 'cache-only' },
       { label: '$(debug-stop) Остановить приложение', action: 'stop' }, { label: '$(copy) Копировать имя пакета', action: 'copy' },
       { label: app.disabled ? '$(check) Включить приложение' : '$(circle-slash) Отключить приложение', action: app.disabled ? 'enable' : 'disable' },
       { label: '$(trash) Удалить для пользователя ' + app.userId, action: 'uninstall' }, { label: '$(clear-all) Очистить ВСЕ данные приложения', action: 'clear' }
     ], { title: app.package, placeHolder: `Android user ${app.userId} · ${app.system ? 'системное' : 'стороннее'}` });
     if (!choice) return;
     const p = app.package, u = String(app.userId);
+    if (['apkExport','appPermission'].includes(choice.action)) return handlers[choice.action](app);
+    if (['exit-info','cache-only'].includes(choice.action)) return runEntry(entries.find(e=>e.args.includes(choice.action==='cache-only'?'--cache-only':'exit-info') && e.args.includes('{package}')),false,app);
     if (choice.action === 'locale') {
       const actions = entries.filter(e => e.id.startsWith('locale-app-')).map(entry => ({
         label: entry.title, detail: entry.description, entry
@@ -224,7 +256,7 @@ async function activate(context) {
     };
     if (choice.action === 'clear' && !await confirm(`Удалить ВСЕ локальные данные ${p} для пользователя ${u}?`, 'Очистить данные')) return;
     if (choice.action === 'uninstall' && !await confirm(`Удалить ${p} для пользователя ${u}? Данные приложения могут быть удалены.`, 'Удалить')) return;
-    if (choice.action === 'disable' && app.system && !await confirm(`Отключить системный пакет ${p} для пользователя ${u}? Это может повлиять на интерфейс панели.`, 'Отключить')) return;
+    if (choice.action === 'disable' && app.system && !await confirm(`Отключить системный пакет ${p} для пользователя ${u}? Это может повлиять на интерфейс устройства.`, 'Отключить')) return;
     showResult(assertShellSuccess(await client.shell(serial, commands[choice.action])));
     if (choice.action !== 'stop' && state.serial === serial) await loadApps();
   }
@@ -397,7 +429,7 @@ async function activate(context) {
   function stopLogcat() { state.logcat?.controller.abort(); }
   async function shellCommand() {
     const serial = await requireDevice(); if (!serial) return;
-    const command = await input('Команда shell выполняется НА ANDROID-ПАНЕЛИ', 'getprop ro.product.model');
+    const command = await input('Команда shell выполняется НА УСТРОЙСТВЕ ANDROID', 'getprop ro.product.model');
     if (!command?.trim()) return;
     showResult(await client.rawShell(serial, command, { allowFailure: true }));
   }
@@ -435,6 +467,8 @@ async function activate(context) {
       const value = await input(parameter.label, parameter.default || '', normalize ? validator(normalize) : parameter.pattern ? v => new RegExp(parameter.pattern).test(v) ? undefined : 'Значение не соответствует формату.' : undefined);
       if (value === undefined) return undefined;
       values[parameter.key] = normalize ? normalize(value) : value;
+      if (!entry.custom && (['port','pc'].includes(parameter.key) && +value > 65535 ||
+          parameter.key === 'proxy' && +value.split(':').at(-1) > 65535)) throw new Error('Порт должен быть от 1 до 65535.');
     }
     return interpolateArgs(entry, values);
   }
@@ -443,12 +477,17 @@ async function activate(context) {
     const serial = entry.kind === 'host' ? undefined : copy ? (state.devices.find(d => d.serial === state.serial && d.state === 'device')?.serial || 'SERIAL') : await requireDevice();
     if (entry.kind !== 'host' && !serial) return;
     if (app && (app.serial !== serial || !state.apps.some(a => a.package === app.package && a.userId === app.userId))) {
-      throw new Error('Панель или профиль изменились. Обновите список приложений.');
+      throw new Error('Устройство или профиль изменились. Обновите список приложений.');
     }
     const args = await entryArguments(entry, serial, app); if (args === undefined) return;
     const adbArgs = entry.kind === 'rawShell' ? ['shell', entry.command] : entry.kind === 'shell' ? ['shell', args.map(quoteShell).join(' ')] : args;
     if (copy) { await vscode.env.clipboard.writeText(renderCommand(client.executable, [...(serial ? ['-s', serial] : []), ...adbArgs])); return; }
-    if (entry.risk === 'destructive' && !await confirm(entry.title + '\n' + entry.description)) return;
+    if (args.includes('--cache-only') && !entry.custom) {
+      const help = await client.shell(serial,['pm','help'],{quiet:true,allowFailure:true});
+      if (!help.stdout.includes('--cache-only')) throw new Error('Устройство не объявило --cache-only. Полная очистка данных заблокирована.');
+    }
+    if ((entry.risk === 'destructive' || entry.risk === 'change' && !entry.verify) &&
+      !await confirm([entry.title,serial,entry.description,args.join(' ')].filter(Boolean).join('\n'))) return;
     const check = verificationFor(entry, args);
     if (check) {
       const before = await readValue(client, serial, check);
@@ -457,7 +496,7 @@ async function activate(context) {
         return;
       }
       const summary = describeValue(before) + ' → ' + describeValue(check.desired);
-      const target = check.app ? args[3] + ' · пользователь ' + args[5] : args[1] === '--user' ? 'пользователь ' + args[2] : 'вся панель';
+      const target = check.app ? args[3] + ' · пользователь ' + args[5] : args[1] === '--user' ? 'пользователь ' + args[2] : 'всё устройство';
       if (!await confirm([entry.title, serial + ' · ' + target, summary, entry.description, accessFor(entry).hint].join('\n'), 'Применить')) return;
       log(serial + ' · ' + entry.id + ' · ' + summary);
     }
@@ -471,7 +510,7 @@ async function activate(context) {
       try {
         const after = await readValue(client, serial, check);
         log('После записи · ' + describeValue(after));
-        if (after !== check.desired) issue = 'Изменение не подтверждено. Сейчас на панели · ' + describeValue(after);
+        if (after !== check.desired) issue = 'Изменение не подтверждено. Сейчас на устройстве · ' + describeValue(after);
         else vscode.window.showInformationMessage('Значение проверено · ' + describeValue(after));
       } catch (error) {
         issue = 'Не удалось проверить результат. ' + error.message;
@@ -490,7 +529,7 @@ async function activate(context) {
       { label: '$(play) Выполнить', action: 'run' }, { label: '$(book) Описание и синтаксис', action: 'details' },
       ...(entry.kind === 'action' ? [] : [{ label: '$(copy) Копировать готовую команду', action: 'copy' }]),
       { label: favorite ? '$(star-empty) Убрать из избранного' : '$(star-full) Добавить в избранное', action: 'favorite' }
-    ], { title: entry.title, placeHolder: [accessFor(entry).label, entry.description].filter(Boolean).join(' · ') });
+    ], { title: entry.title, placeHolder: [support(entry,state.caps),accessFor(entry).label, entry.description].filter(Boolean).join(' · ') });
     if (!choice) return;
     if (choice.action === 'run') return runEntry(entry);
     if (choice.action === 'copy') return runEntry(entry, true);
@@ -507,7 +546,7 @@ async function activate(context) {
   async function searchCatalog(localesOnly = false) {
     const list = localesOnly === true ? entries.filter(e => e.id.startsWith('locale-')) : state.catalog;
     const item = await vscode.window.showQuickPick(list.map(entry => ({
-      label: entry.title, description: [entry.category, accessFor(entry).label].filter(Boolean).join(' · '),
+      label: entry.title, description: [entry.category,support(entry,state.caps),accessFor(entry).label].filter(Boolean).join(' · '),
       detail: [syntaxFor(entry).replace(/\n/g, '   '), entry.description].filter(Boolean).join(' · '), entry
     })), { title: localesOnly === true ? 'Язык, страна и локаль' : 'Каталог ADB: поиск', placeHolder: accessNotice, matchOnDescription: true, matchOnDetail: true });
     if (item) return catalogAction(item.entry);
@@ -546,15 +585,15 @@ async function activate(context) {
     showResult(assertShellSuccess(await client.shell(serial, ['mkdir', '-p', path.posix.join(parent, name)]))); filesView.refresh();
   }
   async function connectionHelp() {
-    return showText('Подключение Android-панели', [
-      'USB: включите «Отладку по USB», используйте data-кабель и порт device/OTG/service. Подтвердите RSA-ключ на панели. В Windows может понадобиться драйвер производителя.',
+    return showText('Подключение Android-устройства', [
+      'USB: включите «Отладку по USB», используйте data-кабель и порт device/OTG/service. Подтвердите RSA-ключ на устройстве. В Windows может понадобиться драйвер производителя.',
       'Пустой adb devices: ADB ещё не подключён. Путь к папке на NAS/SMB не является подключением Android.',
       'unauthorized: примите запрос отладки на Android. offline: переподключите транспорт и проверьте кабель/порт.',
-      'Классическая сеть: сначала рабочий USB → «Включить TCP 5555 через USB» → «Подключить по IP». Компьютер должен иметь доступ к IP панели. Ethernet подходит.',
+      'Классическая сеть: сначала рабочий USB → «Включить TCP 5555 через USB» → «Подключить по IP». Компьютер должен иметь доступ к IP устройства. Ethernet подходит.',
       'Беспроводное сопряжение: в меню Android возьмите IP:порт из окна с кодом; после pair подключайтесь к порту из основного экрана беспроводной отладки. Эти порты обычно различаются.',
       'connection refused: порт не слушается или указан неверно. Тайм-аут: IP, маршрут, firewall, изоляция Wi-Fi клиентов/VLAN.',
-      'Отключение соединения на ПК не выключает порт на панели. Классический TCP 5555 используйте в доверенной LAN без проброса в Интернет.',
-      'Расширение запускает локальный ADB на компьютере с VS Code. Сетевой режим панели после перезагрузки может потребовать повторного включения.',
+      'Отключение соединения на ПК не выключает порт на устройстве. Классический TCP 5555 используйте в доверенной LAN без проброса в Интернет.',
+      'Расширение запускает локальный ADB на компьютере с VS Code. Сетевой режим устройства после перезагрузки может потребовать повторного включения.',
       'Текущий ADB: ' + client.executable, 'Состояние: ' + (state.lastDeviceError || state.devices.map(d => d.serial + ' — ' + d.state).join('\n') || 'устройства не обнаружены')
     ].join('\n\n'));
   }
@@ -570,7 +609,7 @@ async function activate(context) {
   }
   async function resolutionCapture(key) {
     const session = currentResolution();
-    if (!key) key = (await vscode.window.showQuickPick(Object.entries(STAGES).map(([id, label]) => ({ label, id })), { title: 'Какой режим сейчас на панели?' }))?.id;
+    if (!key) key = (await vscode.window.showQuickPick(Object.entries(STAGES).map(([id, label]) => ({ label, id })), { title: 'Какой режим сейчас на устройстве?' }))?.id;
     if (!key) return;
     const abort = new AbortController(); state.resolutionAbort = abort;
     try {
@@ -679,6 +718,8 @@ async function activate(context) {
     return resolutionOpenReport();
   }
   const handlers = {
+    ...studioTools({ context,client,service,network,locales,store,state,devicesView,filesView,catalogView,configuration,
+      refreshDevices,requireDevice,androidUser,input,confirm,defaultFile,showText,loadApps,entryArguments }),
     localeCatalog: () => searchCatalog(true),
     ...localeHandlers({ locales, client, context, requireDevice, androidUser, showText, input, validator, confirm, log }),
     ...networkHandlers({ network, requireDevice, androidUser, state, showText, log, configuration, input, validator, confirm, refreshDevices }),
@@ -687,7 +728,7 @@ async function activate(context) {
     disconnect: async node => { const serial = node?.serial || await requireDevice(); if (serial) { if (!serial.includes(':') && !serial.includes('_adb-tls-')) throw new Error('Это USB-транспорт. Для отключения отсоедините кабель.'); showResult(await client.run(['disconnect', serial])); await refreshDevices(); } },
     refreshApps: loadApps, filterApps, selectUser, appActions, installApk, exportApps, displayInfo, displayChange, displayReset, displayRestore,
     screenshot, diagnostics, bugreport, logcat, stopLogcat, shell: shellCommand, searchCatalog, catalogAction, addCustom, editCustom,
-    showOutput: () => output.show(true), openGuide: () => vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, 'companion', 'Android-ADB-4K', 'README_RU.md')),
+    showOutput: () => output.show(true), openGuide: () => vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.joinPath(context.extensionUri, 'docs', 'DEVICE_STUDIO_RU.md')),
     refreshFiles: () => filesView.refresh(), fileRoot, filePull, filePush, fileMkdir,
     resolutionStart, resolutionCapture, resolutionMark, resolutionObserve, resolutionPhoto, resolutionCompare, resolutionFinish, resolutionOpenReport, resolutionOpenSession, resolutionExport
   };
@@ -720,12 +761,13 @@ async function activate(context) {
     const pending = Object.values(await store.pending());
     if (pending.length) vscode.window.showWarningMessage(`Есть незавершённых тестов экрана: ${pending.length}. Снимки сохранены.`, 'Восстановить экран').then(action => { if (action) void vscode.commands.executeCommand('adbPanel.displayRestore'); });
   } catch (error) { log('Проверка сохранённых тестов: ' + error.message); }
-  live = { client, service, network, locales, store, state, refreshDevices, loadApps, runEntry, handlers, stopLogcat, output, context };
+  live = { client, service, network, locales, store, state, refreshDevices, loadApps, runEntry, handlers, stopLogcat, stopDetection, output, context };
   return live;
 }
 async function deactivate() {
   if (!live) return;
   live.stopLogcat();
+  live.stopDetection();
   live.state.resolutionAbort?.abort();
   const session = live.state.resolution;
   if (session?.captureTask) await session.captureTask.catch(() => {});

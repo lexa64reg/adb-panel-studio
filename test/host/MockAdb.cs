@@ -68,6 +68,13 @@ public static class MockAdb {
             a.RemoveRange(0, 2);
         }
         if (a.Count == 1 && a[0] == "get-state") { Console.WriteLine("device"); return 0; }
+        if (a.SequenceEqual(new[]{"exec-out","screencap","-p"})) {
+            byte[] data = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            Console.OpenStandardOutput().Write(data,0,data.Length); return 0;
+        }
+        if (a.Count > 1 && a[0]=="logcat" && a[1]=="-v") {
+            while(true){ Console.WriteLine("12-16 12:00:00.000  123  123 I Studio: logcat test"); Thread.Sleep(150); }
+        }
         if (a.Count == 3 && a[0] == "pull") { File.WriteAllBytes(a[2], Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlWQAAAAASUVORK5CYII=")); Console.WriteLine("1 file pulled"); return 0; }
         if (a.Count == 3 && a[0] == "push") { return File.Exists(a[1]) && (a[2].StartsWith("/data/local/tmp/adb-panel-lan-") || a[2].StartsWith("/data/local/tmp/adb-panel-locale-")) ? 0 : 43; }
         if (a.SequenceEqual(new[]{"shell", "-T", "sh"})) {
@@ -80,6 +87,10 @@ public static class MockAdb {
         }
         if (a.Count != 2 || a[0] != "shell") { Console.Error.WriteLine("Unhandled mock adb invocation"); return 42; }
         a = Shell(a[1]); string command = String.Join(" ", a);
+        if (command.Contains("@@ADB_STUDIO_CPU")) { Console.WriteLine("@@ADB_STUDIO_MEM\nMemTotal: 1048576 kB\nMemAvailable: 524288 kB");return 0; }
+        if (command == "getprop ro.build.version.sdk") { Console.WriteLine("30");return 0; }
+        if (command == "getprop ro.product.model") { Console.WriteLine("Studio test");return 0; }
+        if (command == "id -u") { Console.WriteLine("2000");return 0; }
         if (command == "cmd wifi help") {
             Console.WriteLine("Wi-Fi commands:\n  status\n  start-scan\n  list-scan-results\n  list-networks\n  connect-network <ssid> open|owe|wpa2|wpa3 [<passphrase>]\n    -h - hidden network\n  set-wifi-enabled enabled|disabled");
             return 0;

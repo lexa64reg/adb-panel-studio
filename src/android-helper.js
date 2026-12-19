@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { assertShellSuccess } = require('./adb');
 
 async function withDex(client, serial, file, kind, operation) {
-  const label = kind === 'lan' ? 'LAN' : 'языка и региона';
+  const label = kind === 'lan' ? 'LAN' : kind === 'text' ? 'ввода текста' : 'языка и региона';
   const unavailable = message => Object.assign(new Error(message), { code: 'UNAVAILABLE' });
   let binary, expected;
   try {
