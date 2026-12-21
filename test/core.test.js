@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+require('./device-cases');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');

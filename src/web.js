@@ -15,6 +15,7 @@ function view(context, id, title, script, markup) {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; style-src ${w.cspSource}; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="${asset('studio.css')}"></head><body>${markup}
+  ${script === 'remote' ? `<script nonce="${nonce}" src="${asset('decoder.js')}"></script>` : ''}
   <script nonce="${nonce}" src="${asset(script + '.js')}"></script></body></html>`;
   context.subscriptions.push(panel);
   return panel;

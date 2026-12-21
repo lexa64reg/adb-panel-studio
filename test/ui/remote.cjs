@@ -17,6 +17,11 @@ const ui = path.join(__dirname, '../../src/web');
     const page = await browser.newPage({ viewport: { width: 1140, height: 800 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    // WebCodecs needs a secure context. Serve only synthetic content in memory.
+    await page.route('https://studio.test/**', route =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+    );
+    await page.goto('https://studio.test/');
     await page.setContent(
       '<!doctype html><meta charset="utf-8"><style>:root{--vscode-editor-background:#17191e;--vscode-editor-foreground:#eceff2;--vscode-sideBar-background:#20242a;--vscode-input-background:#15181d;--vscode-input-foreground:#eceff2;--vscode-descriptionForeground:#9ca8b6;--vscode-font-family:Segoe UI;--vscode-font-size:13px;--vscode-button-background:#1769bd;--vscode-button-foreground:white;--vscode-textLink-foreground:#62baff}</style>' +
         layout()
@@ -40,6 +45,7 @@ const ui = path.join(__dirname, '../../src/web');
         window.postMessage({ type: 'frame', bytes: await blob.arrayBuffer(), ms: 140 }, '*');
       };
     });
+    await page.addScriptTag({ path: path.join(ui, 'decoder.js') });
     await page.addScriptTag({ path: path.join(ui, 'remote.js') });
     await page.evaluate(async () => {
       window.postMessage({ type: 'identity', serial: 'MOCK_SERIAL' }, '*');
@@ -89,6 +95,82 @@ const ui = path.join(__dirname, '../../src/web');
     const a = await page.evaluate(() => window.out.filter(m => m.type === 'action').at(-1).action);
     assert.ok(Math.abs(a.x - 0.75) < 0.005 && Math.abs(a.y - 0.5) < 0.005);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1140, height: 800 });
+    if (process.env.STUDIO_TEST_VP8)
+      await page.evaluate(() => {
+        const supported = VideoDecoder.isConfigSupported.bind(VideoDecoder);
+        VideoDecoder.isConfigSupported = cfg =>
+          cfg.codec === 'vp8' ? supported(cfg) : Promise.resolve({ supported: false });
+      });
+    await page.selectOption('#audio', 'raw');
+    await page.click('#stream');
+    await page.waitForFunction(() => window.out.some(m => m.type === 'startStream'), null, { timeout: 3500 });
+    const codec = await page.evaluate(async () => {
+      const request = window.out.find(m => m.type === 'startStream');
+      if (request.audio !== 'raw') throw new Error('No PCM requested');
+      const { id, codec } = request;
+      const send = data => window.postMessage({ ...data, id }, '*');
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ff4422';
+      ctx.fillRect(0, 0, 320, 180);
+      send({ type: 'session', codec, width: 320, height: 180, nativeWidth: 3840, nativeHeight: 2160 });
+      send({ type: 'audioData', codec: 'raw', bytes: new ArrayBuffer(1920), pts: 0 });
+      const encoder = new VideoEncoder({
+        output: chunk => {
+          const bytes = new ArrayBuffer(chunk.byteLength);
+          chunk.copyTo(bytes);
+          send({ type: 'videoData', codec, key: true, pts: chunk.timestamp, bytes });
+        },
+        error: e => {
+          throw e;
+        }
+      });
+      encoder.configure({
+        width: 320,
+        height: 180,
+        framerate: 30,
+        bitrate: 1000000,
+        latencyMode: 'realtime',
+        ...(codec === 'h264' ? { codec: 'avc1.42E01E', avc: { format: 'annexb' } } : { codec: 'vp8' })
+      });
+      const f = new VideoFrame(canvas, { timestamp: 30000 });
+      encoder.encode(f, { keyFrame: true });
+      f.close();
+      await encoder.flush();
+      encoder.close();
+      return codec;
+    });
+    await page.waitForSelector('#live:visible', { timeout: 5000 });
+    assert.ok(
+      await page.evaluate(
+        () => document.querySelector('#live').getContext('2d').getImageData(16, 16, 1, 1).data[0] > 220
+      )
+    );
+    const box2 = await page.locator('#screen').boundingBox();
+    await page.mouse.click(box2.x + box2.width / 2, box2.y + box2.height / 2);
+    const tap = await page.evaluate(() => window.out.filter(m => m.type === 'action').at(-1));
+    assert.equal(tap.width, 3840);
+    assert.equal(tap.height, 2160);
+    assert.ok(Math.abs(tap.action.x - 0.5) < 0.005);
+    await page.evaluate(() =>
+      window.postMessage(
+        { type: 'streamError', id: window.out.find(m => m.type === 'startStream').id, error: 'AudioEncoder' },
+        '*'
+      )
+    );
+    await page.waitForSelector('#muted:visible', { timeout: 3000 });
+    await page.evaluate(() => window.paint(3840, 2160));
+    await page.waitForSelector('#frame:visible', { timeout: 3000 });
+    await page.click('#muted');
+    await page.waitForFunction(() => window.out.some(m => m.type === 'startStream' && m.audio === 'off'), null, {
+      timeout: 3000
+    });
+    await page.click('#stream');
+    assert.ok(await page.evaluate(() => window.out.filter(m => m.type === 'stopStream').length === 2));
+    console.log('WebCodecs · ' + codec + ', RAW audio, scaled input, ADB recovery and silent retry passed.');
     assert.deepEqual(errors, []);
     console.log(
       'Remote browser: letterbox, tap, hold, drag, scroll, keyboard, Unicode, buttons, resize and rotation passed.'

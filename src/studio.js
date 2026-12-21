@@ -228,6 +228,7 @@ function studioTools(d) {
   }
   return {
     ...remoteTools(d),
+    ...require('./monkey').monkeyTools({ ...d, pickApp }),
     ...observerTools({ ...d, pickApp }),
     ...profileTools(d),
     ...fileExtras(d),

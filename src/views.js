@@ -22,13 +22,20 @@ class Tree {
 }
 class DevicesView extends Tree {
   constructor(state) { super(); this.state = state; }
-  getChildren() {
-    return this.state.devices.map(d => ({ id: 'device:' + d.serial, label: this.state.names?.[d.serial]?.name || d.model || d.serial,
+  getChildren(node) {
+    if (node) return node.children || [];
+    const devices = this.state.devices.map(d => ({ id: 'device:' + d.serial, label: this.state.names?.[d.serial]?.name || d.model || d.serial,
       description: (d.serial === this.state.serial ? '✓ ' : '') + (d.model ? d.serial + ' · ' : '') + d.state,
       tooltip: `${[this.state.names?.[d.serial]?.name,this.state.names?.[d.serial]?.group,this.state.names?.[d.serial]?.note].filter(Boolean).join(' · ')}\n${d.serial}\n${d.state}\n${d.network ? 'Сеть' : 'USB / локальный транспорт'}`,
       icon: d.state === 'device' ? (d.network ? 'radio-tower' : 'plug') : 'warning',
       contextValue: d.network ? 'adbNetworkDevice' : 'adbUsbDevice', serial: d.serial,
       command: { command: 'adbPanel.selectDevice', title: 'Выбрать', arguments: [d] } }));
+    const saved = (this.state.recent || []).filter(r => !this.state.devices.some(d => d.serial === r.address && d.state === 'device'));
+    if (saved.length) devices.push({ id: 'recent', label: 'Недавние подключения', icon: 'history', expanded: true,
+      children: saved.map(r => ({ id: 'recent:' + r.address, label: this.state.names[r.address]?.name || r.model || r.address,
+        description: r.model || this.state.names[r.address]?.name ? r.address : '', icon: 'plug', tooltip: 'Подключить ' + r.address,
+        command: { command: 'adbPanel.recentConnections', title: 'Подключить', arguments: [r.address] } })) });
+    return devices;
   }
 }
 class StudioView extends Tree {

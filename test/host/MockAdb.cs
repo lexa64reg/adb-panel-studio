@@ -58,13 +58,20 @@ public static class MockAdb {
             foreach (var value in a.Skip(1)) Console.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(value)));
             return 0;
         }
+        if (a.Count == 2 && a[1] == "screen.test:5555" && (a[0] == "connect" || a[0] == "disconnect")) {
+            s["NetworkReady"] = a[0] == "connect" ? "1" : "0";
+            Save(s);
+            Console.WriteLine(a[0] + " " + a[1]);
+            return 0;
+        }
         if (a.Count > 0 && a[0] == "devices") {
             Console.WriteLine("List of devices attached\nMOCK_SERIAL\tdevice");
+            if (Get(s, "NetworkReady") == "1") Console.WriteLine("screen.test:5555\tdevice model:Demo_TV");
             if (Get(s, "Multiple") == "1") Console.WriteLine("OTHER_SERIAL\tdevice");
             return 0;
         }
         if (a.Count > 1 && a[0] == "-s") {
-            if (a[1] != "MOCK_SERIAL") { Console.Error.WriteLine("unknown mock transport"); return 1; }
+            if (a[1] != "MOCK_SERIAL" && a[1] != "screen.test:5555") { Console.Error.WriteLine("unknown mock transport"); return 1; }
             a.RemoveRange(0, 2);
         }
         if (a.Count == 1 && a[0] == "get-state") { Console.WriteLine("device"); return 0; }
@@ -131,6 +138,10 @@ public static class MockAdb {
         if (command == "dmesg -w" || command == "dmesg") { Console.Error.WriteLine("dmesg: Permission denied"); return 1; }
         if (command == "getprop") { Console.WriteLine("[ro.product.model]: [Mock Panel]\n[ro.board.platform]: [test]\n[ro.build.version.release]: [11]"); return 0; }
         if (command == "am get-current-user") { Console.WriteLine(Get(s, "User", "0")); return 0; }
+        if (command == "monkey -p com.example.player -c android.intent.category.LAUNCHER 1" ||
+            command == "monkey -p com.example.player -c android.intent.category.LEANBACK_LAUNCHER 1") {
+            Console.WriteLine("Events injected: 1"); return 0;
+        }
         if (a.Count >= 2 && a[0] == "wm" && (a[1] == "size" || a[1] == "density")) {
             string kind = a[1], key = kind == "size" ? "Size" : "Density";
             if (a.Count == 2) {

@@ -11,6 +11,8 @@ let timer,
   height = 0,
   down,
   busy = false,
+  live,
+  generation = 0,
   oldUrl;
 function status(text, error = false) {
   $('status').textContent = text;
@@ -18,15 +20,91 @@ function status(text, error = false) {
 }
 function refresh() {
   clearTimeout(timer);
-  if (!pending && !document.hidden) {
+  if (!live && !pending && !document.hidden) {
     pending = true;
     post('frame');
   }
 }
 function next(delay = Number($('rate').value)) {
   clearTimeout(timer);
-  if (auto && !document.hidden && !down) timer = setTimeout(refresh, delay);
+  if (!live && auto && !document.hidden && !down) timer = setTimeout(refresh, delay);
 }
+function stopStream(error, restarting = false) {
+  if (!live) return;
+  const { player, timeout, id, audio } = live;
+  live = undefined;
+  clearTimeout(timeout);
+  player?.close();
+  post('stopStream', { id });
+  $('live').hidden = true;
+  $('stream').textContent = 'Поток scrcpy';
+  $('muted').hidden = !error || audio === 'off';
+  $('rate').disabled = $('reload').disabled = $('pause').disabled = false;
+  $('size').textContent = '';
+  $('empty').hidden = false;
+  $('empty').textContent = 'Получаем изображение…';
+  width = height = 0;
+  pending = false;
+  down = null;
+  status(error ? error + ' Возврат к кадрам ADB.' : 'Кадры ADB', !!error);
+  if (!restarting) refresh();
+}
+async function startStream() {
+  if (live) stopStream(undefined, true);
+  clearTimeout(timer);
+  const id = ++generation,
+    audio = $('audio').value;
+  live = { id, audio };
+  image.hidden = true;
+  $('empty').hidden = false;
+  $('empty').textContent = 'Подключение scrcpy…';
+  $('stream').textContent = 'Кадры ADB';
+  $('muted').hidden = true;
+  $('rate').disabled = $('reload').disabled = $('pause').disabled = true;
+  $('size').textContent = '';
+  width = height = 0;
+  down = null;
+  status('Запуск · ' + $('audio').selectedOptions[0].textContent);
+  const fail = message => {
+    if (live?.id === id) stopStream(message);
+  };
+  try {
+    live.timeout = setTimeout(() => fail('Нет видеокадров от scrcpy.'), 25000);
+    live.player = window.createStreamPlayer(
+      $('live'),
+      audio,
+      m => {
+        if (live?.id !== id || live.meta === m) return;
+        clearTimeout(live.timeout);
+        live.meta = m;
+        width = m.nativeWidth;
+        height = m.nativeHeight;
+        down = null;
+        $('live').hidden = false;
+        $('empty').hidden = true;
+        $('size').textContent =
+          width + ' × ' + height + ' · scrcpy ' + m.codec.toUpperCase() + ' · ' + m.width + ' × ' + m.height;
+        status('Встроенная трансляция · ' + $('audio').selectedOptions[0].textContent + ' · мышь и клавиатура активны');
+      },
+      fail
+    );
+    const codec = await live.player.chooseVideo();
+    if (live?.id === id) post('startStream', { id, codec, audio });
+  } catch (e) {
+    fail(e.message);
+  }
+}
+$('stream').onclick = () => (live ? stopStream() : startStream());
+$('audio').onchange = () => {
+  post('audioMode', { id: $('audio').value });
+  $('muted').hidden = true;
+  if (live) startStream();
+};
+$('muted').onclick = () => {
+  $('audio').value = 'off';
+  post('audioMode', { id: 'off' });
+  startStream();
+};
 function point(e, clamp = false) {
   const box = screenBox.getBoundingClientRect();
   if (!width || !height || !box.width || !box.height) return;
@@ -158,6 +236,7 @@ $('pause').onclick = () => {
 $('reload').onclick = refresh;
 $('rate').onchange = () => next(0);
 document.onvisibilitychange = () => {
+  if (document.hidden && live) stopStream();
   if (auto) next(0);
 };
 for (const el of document.querySelectorAll('[data-key]'))
@@ -165,13 +244,29 @@ for (const el of document.querySelectorAll('[data-key]'))
     key(el.dataset.key);
     screenBox.focus();
   };
-for (const id of ['record', 'play', 'stop', 'save', 'scrcpy', 'video']) $(id).onclick = () => post(id);
+for (const id of ['record', 'play', 'stop', 'save', 'video']) $(id).onclick = () => post(id);
+$('scrcpy').onclick = () => post('scrcpy', { audio: $('audio').value });
 window.addEventListener('message', ({ data: m }) => {
+  if (m.type === 'audioMode' && m.id !== $('audio').value) {
+    $('audio').value = m.id;
+    if (live) startStream();
+  }
+  if (live && m.id === live.id) {
+    if (m.type === 'streamError') return stopStream(m.error);
+    if (m.type === 'streamStopped') return stopStream();
+    if (m.type === 'session') {
+      width = height = 0;
+      down = null;
+    }
+    live.player?.receive(m);
+  }
+  if (live && (m.type === 'frame' || m.type === 'frameError')) return;
   if (m.type === 'frame') {
     const url = URL.createObjectURL(new Blob([m.bytes], { type: 'image/png' }));
     image.onload = () => {
       if (oldUrl) URL.revokeObjectURL(oldUrl);
       oldUrl = url;
+      if (live) return;
       if (width !== image.naturalWidth || height !== image.naturalHeight) down = null;
       width = image.naturalWidth;
       height = image.naturalHeight;
@@ -198,7 +293,10 @@ window.addEventListener('message', ({ data: m }) => {
     $('empty').textContent = m.error;
     next(3000);
   }
-  if (m.type === 'identity') $('device').textContent = m.serial;
+  if (m.type === 'identity') {
+    $('device').textContent = m.serial;
+    if (m.audio) $('audio').value = m.audio;
+  }
   if (m.type === 'status') status(m.message, m.error);
   if (m.type === 'textDone') {
     $('send').disabled = false;

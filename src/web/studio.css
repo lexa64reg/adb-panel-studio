@@ -134,6 +134,13 @@ button.active {
   touch-action: none;
   user-select: none;
 }
+.mode {
+  flex-wrap: wrap;
+}
+.mode select {
+  max-width: min(230px, 60vw);
+}
+.screen canvas,
 .screen img {
   position: absolute;
   width: 100%;

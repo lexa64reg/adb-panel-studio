@@ -1,0 +1,15 @@
+ADB Device Studio includes the unmodified Android server from scrcpy 5.1
+by Genymobile and the scrcpy contributors, licensed under Apache License 2.0.
+The license text is included in scrcpy-LICENSE.txt.
+
+Upstream source and protocol
+https://github.com/Genymobile/scrcpy/tree/v5.1
+https://github.com/Genymobile/scrcpy/blob/v5.1/doc/develop.md
+
+Original binary
+https://github.com/Genymobile/scrcpy/releases/download/v5.1/scrcpy-server-v5.1
+
+Packaged as scrcpy-server-v5.1.jar
+SHA-256 7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739
+
+The desktop scrcpy client and its native dependencies are not bundled.

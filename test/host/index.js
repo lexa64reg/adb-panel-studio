@@ -17,7 +17,7 @@ async function run() {
   const registered = await vscode.commands.getCommands(true);
   check(declared.every(c => registered.includes(c)), 'All manifest commands are registered (' + declared.length + ')');
   check(api.state.devices.length === 1 && api.state.serial === 'MOCK_SERIAL', 'Device discovery selects the single mock transport');
-  check(api.state.catalog.filter(c => !c.custom).length === 538, '538 built-in catalog entries are loaded');
+  check(api.state.catalog.filter(c => !c.custom).length === 544, '544 built-in catalog entries are loaded');
   await vscode.commands.executeCommand('workbench.view.extension.adbPanel');
   check(true, 'Activity-bar container and native tree views open');
   await vscode.commands.executeCommand('adbPanel.catalog.focus');
@@ -36,6 +36,14 @@ async function run() {
   const reverted = await api.locales.change('MOCK_SERIAL', 0, () => backups[0], old => backups.push(old));
   check(reverted.state === 'verified' && reverted.current === 'en-US', 'Mock Android restores the original locale list');
   const apps = await api.loadApps();
+  for (const [command, category] of [['monkeyLaunch', 'LAUNCHER'], ['monkeyTv', 'LEANBACK_LAUNCHER']]) {
+    const launch = await vscode.commands.executeCommand('adbPanel.' + command, apps.find(a => a.package === 'com.example.player'));
+    assert.ok(launch?.text.includes('Events injected: 1'));
+    const calls = await fs.readFile(process.env.ADB_PANEL_MOCK_LOG, 'utf8');
+    check(calls.includes("'monkey' '-p' 'com.example.player' '-c' 'android.intent.category." + category + "' '1'"), 'Monkey targets selected mock package · ' + category);
+  }
+  check(!api.state.recent.length, 'USB serials stay out of quick reconnect');
+  check(entry('tool-monkeyTest')?.action === 'adbPanel.monkeyTest' && entry('tool-mirrorAudio')?.action === 'adbPanel.mirrorAudio', 'Monkey and audio tools are searchable');
   check(apps.length === 3 && apps.some(a => a.disabled) && apps.some(a => a.system), 'App view loads complete classified package list');
   check(apps.every(a => a.serial === 'MOCK_SERIAL' && a.userId === 0), 'App actions retain Android user and transport identity');
   await vscode.commands.executeCommand('adbPanel.displayInfo');
@@ -122,6 +130,16 @@ async function run() {
     check(seen,'Installed webview starts and communicates with mock ADB · '+command);
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   }
+  const demo = 'screen.test:5555';
+  await api.client.run(['connect',demo]);
+  await api.refreshDevices(true);
+  check(api.state.recent[0]?.model === 'Demo TV' && api.context.globalState.get('recentEndpoints')[0].address === demo,
+    'Ready address and model are saved to the isolated VS Code profile');
+  await api.client.run(['disconnect',demo]);
+  await api.refreshDevices(true);
+  check(api.state.recent.length === 1 && api.state.devices.every(d => d.serial !== demo), 'History survives disconnection');
+  const selected = await vscode.commands.executeCommand('adbPanel.recentConnections', demo);
+  check(selected === demo && api.state.serial === demo && api.state.recent.length === 1, 'Quick reconnect selects the saved device without duplicates');
   await vscode.commands.executeCommand('adbPanel.showOutput');
   const report = { vscode: vscode.version, passed: results.length, results, androidDeviceUsed: false, resolutionDirectory: resolution.directory, diagnosticArchive: zipPath };
   if (process.env.ADB_PANEL_HOST_REPORT) await fs.writeFile(process.env.ADB_PANEL_HOST_REPORT, JSON.stringify(report, null, 2), 'utf8');

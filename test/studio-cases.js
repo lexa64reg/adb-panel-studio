@@ -33,12 +33,12 @@ const tmp = async t => {
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   return dir;
 };
-test('Device Studio has one extension ID, 538 catalog rows and all 27 new tools', () => {
+test('Device Studio has one extension ID, 544 catalog rows and all 33 tools', () => {
   const manifest = require('../package.json');
   assert.equal(manifest.displayName, 'ADB Device Studio');
   assert.equal(manifest.publisher + '.' + manifest.name, 'lexa-local.adb-panel-studio');
-  assert.equal(entries.length, 538);
-  assert.equal(groups.flatMap(g => g[3]).length, 27);
+  assert.equal(entries.length, 544);
+  assert.equal(groups.flatMap(g => g[3]).length, 33);
   const a = entries.filter(e => e.kind !== 'action').map(e => [e.kind, ...e.args].join(' '));
   assert.equal(new Set(a).size, a.length);
   for (const entry of entries) {

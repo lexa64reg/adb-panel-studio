@@ -17,6 +17,11 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 def build(root: Path, destination: Path) -> Path:
     manifest = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
     assert (root / manifest["main"]).is_file(), "Missing extension entry point"
+    server = root / "assets" / "scrcpy-server-v5.1.jar"
+    if hashlib.sha256(server.read_bytes()).hexdigest() != "7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739":
+        raise ValueError("Invalid scrcpy-server-v5.1.jar")
+    if not (server.parent / "scrcpy-LICENSE.txt").is_file():
+        raise ValueError("Missing scrcpy license")
     for kind in ("ethernet", "locale", "text"):
         helper = root / "assets" / f"{kind}-helper.dex"
         digest = (helper.parent / (helper.name + ".sha256")).read_text(encoding="ascii").split()[0]
@@ -54,7 +59,7 @@ def build(root: Path, destination: Path) -> Path:
 
     content_ns = "http://schemas.openxmlformats.org/package/2006/content-types"
     content = ET.Element("Types", {"xmlns": content_ns})
-    for extension, mime in {"css": "text/css", "json": "application/json", "js": "application/javascript", "md": "text/markdown", "svg": "image/svg+xml", "txt": "text/plain", "ps1": "text/plain", "dex": "application/octet-stream", "sha256": "text/plain", "vsixmanifest": "text/xml"}.items():
+    for extension, mime in {"css": "text/css", "json": "application/json", "js": "application/javascript", "md": "text/markdown", "svg": "image/svg+xml", "txt": "text/plain", "ps1": "text/plain", "dex": "application/octet-stream", "jar": "application/java-archive", "sha256": "text/plain", "vsixmanifest": "text/xml"}.items():
         ET.SubElement(content, "Default", {"Extension": extension, "ContentType": mime})
     content_xml = ET.tostring(content, encoding="utf-8", xml_declaration=True)
     files = [p for p in root.rglob("*") if p.is_file() and p.relative_to(root).parts[0] in {"src", "assets", "schemas", "companion", "docs"}]

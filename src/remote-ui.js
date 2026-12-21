@@ -8,6 +8,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { capture, sendText, validateMacro, gesture, scrcpyArgs } = require('./remote');
 const { view } = require('./web');
 const { assertShellSuccess } = require('./adb');
+const { serverFile, audioMode, audioModes, diagnostics, mirrorStream } = require('./scrcpy');
 
 function layout() {
   const keys = [
@@ -34,10 +35,14 @@ function layout() {
     ['DEL', '⌫']
   ];
   return `<header class="bar"><div><h1>Пульт Android</h1><span id="device" class="small"></span></div>
-    <div class="row"><button id="save">Снимок</button><button id="video">Записать MP4</button><button id="scrcpy" class="primary">Открыть scrcpy ↗</button></div></header>
+    <div class="row"><button id="save">Снимок</button><button id="video">Записать MP4</button><button id="scrcpy" title="Нужна отдельная программа scrcpy">Отдельное окно ↗</button></div></header>
     <main class="remote"><div class="stage">
+    <div class="row mode"><button class="primary" id="stream" title="Передавать видео внутри VS Code">Поток scrcpy</button>
+    <label>Звук <select id="audio" aria-label="Звук scrcpy">${audioModes.map(m => '<option value="' + m.id + '">' + m.label + '</option>').join('')}</select></label>
+    <button id="muted" hidden>Повторить без звука</button></div>
     <div id="screen" class="screen" tabindex="0" role="application" aria-label="Экран Android. Shift Tab для выхода">
-    <span id="empty">Получаем изображение…</span><img hidden id="frame" draggable="false" alt="Снимок экрана устройства"></div>
+    <span id="empty">Получаем изображение…</span><img hidden id="frame" draggable="false" alt="Снимок экрана устройства">
+    <canvas hidden id="live" aria-label="Поток scrcpy"></canvas></div>
     <div class="bar"><div class="row"><button id="pause">Пауза</button><button id="reload" title="Получить свежий снимок">↻</button>
     <select aria-label="Пауза между кадрами" id="rate"><option value="50">Быстро</option><option value="300" selected>Обычно</option><option value="1500">Экономно</option></select></div>
     <span class="small" id="size"></span><span class="small" id="position"></span></div>
@@ -55,14 +60,40 @@ function layout() {
 function remoteTools(d) {
   const { context, client, requireDevice, confirm, configuration, input, defaultFile } = d;
   const panels = new Map(),
+    tasks = new Set(),
     players = new Set();
+  d.state.shutdown.push(() => {
+    for (const p of panels.values()) p.dispose();
+    return Promise.allSettled([...tasks]);
+  });
   const helper = vscode.Uri.joinPath(context.extensionUri, 'assets', 'text-helper.dex').fsPath;
-  async function scrcpy(serial, ask = false) {
+  const jar = vscode.Uri.joinPath(context.extensionUri, 'assets', serverFile).fsPath;
+  const savedAudio = serial => context.globalState.get('mirrorAudio:' + serial, 'off');
+  async function saveAudio(serial, id) {
+    await context.globalState.update('mirrorAudio:' + serial, audioMode(id).id);
+    panels.get(serial)?.webview.postMessage({ type: 'audioMode', id });
+  }
+  async function chooseAudio(serial) {
+    const choice = await vscode.window.showQuickPick(
+      audioModes.map(m => ({
+        ...m,
+        description: m.id === savedAudio(serial) ? 'Сейчас' : ''
+      })),
+      { title: 'Звук scrcpy · ' + serial, placeHolder: 'При ошибках AudioEncoder начните без звука или выберите RAW' }
+    );
+    if (!choice) return;
+    await saveAudio(serial, choice.id);
+    return choice.id;
+  }
+  async function scrcpy(serial, ask = false, audio = savedAudio(serial)) {
     const cfg = configuration();
-    let config = context.globalState.get('mirrorOptions', { fps: 60, size: 1920, mbps: 8, audio: true, uhid: false });
+    let config = context.globalState.get('mirrorOptions', { fps: 60, size: 1920, mbps: 8, uhid: false });
     let recording;
     if (ask) {
+      audio = await chooseAudio(serial);
+      if (!audio) return;
       config = { ...config };
+      delete config.audio;
       for (const [k, title, values] of [
         ['size', 'Максимальная сторона, px (0 — исходная)', [0, 720, 1080, 1440, 1920, 2560, 3840]],
         ['fps', 'Максимальный FPS', [15, 30, 60, 90, 120]],
@@ -77,14 +108,13 @@ function remoteTools(d) {
       }
       const opts = await vscode.window.showQuickPick(
         [
-          { label: 'Передавать звук при поддержке Android', k: 'audio', picked: config.audio },
           { label: 'Физическая клавиатура UHID · выберите раскладку в Android', k: 'uhid', picked: config.uhid },
           { label: 'Сохранить запись в MP4', k: 'video' }
         ],
         { canPickMany: true, title: 'Параметры scrcpy' }
       );
       if (!opts) return;
-      for (const k of ['audio', 'uhid']) config[k] = opts.some(o => o.k === k);
+      config.uhid = opts.some(o => o.k === 'uhid');
       if (opts.some(o => o.k === 'video')) {
         recording = (
           await vscode.window.showSaveDialog({
@@ -96,7 +126,7 @@ function remoteTools(d) {
       }
       await context.globalState.update('mirrorOptions', config);
     }
-    const args = scrcpyArgs(serial, config, recording);
+    const args = scrcpyArgs(serial, { ...config, audioMode: audio }, recording);
     const executable = cfg.get('scrcpyPath', '').trim() || 'scrcpy';
     const proc = spawn(executable, args, {
       windowsHide: true,
@@ -107,7 +137,7 @@ function remoteTools(d) {
     players.add(proc);
     let error = '';
     proc.stderr.on('data', b => {
-      error = (error + b.toString()).slice(-400);
+      error = (error + b.toString()).slice(-16000);
     });
     proc.once('error', async () => {
       players.delete(proc);
@@ -128,9 +158,17 @@ function remoteTools(d) {
         }
       }
     });
-    proc.once('close', code => {
-      if (players.delete(proc) && code && !proc.killed)
-        vscode.window.showErrorMessage('scrcpy · ' + serial + ' · ' + (error || code));
+    proc.once('close', async code => {
+      if (!players.delete(proc) || !code || proc.killed) return;
+      const retry = 'Повторить без звука';
+      const answer = await vscode.window.showErrorMessage(
+        'scrcpy · ' + serial + ' · ' + (diagnostics(error) || code),
+        ...(audio !== 'off' ? [retry] : [])
+      );
+      if (answer === retry) {
+        await saveAudio(serial, 'off');
+        await scrcpy(serial, false, 'off');
+      }
     });
   }
   async function video(serial) {
@@ -171,6 +209,7 @@ function remoteTools(d) {
     const controller = new AbortController(),
       signal = controller.signal;
     let frame,
+      live,
       reading = false,
       allowed = false,
       queue = Promise.resolve(),
@@ -183,28 +222,73 @@ function remoteTools(d) {
     const macroState = () =>
       post({ type: 'macro', recording: !!recording, count: recording?.length || 0, playing: !!playback });
     panel.onDidDispose(() => {
+      live?.ctrl.abort();
       controller.abort();
       playback?.abort();
       panels.delete(serial);
     });
     async function read() {
-      if (reading || signal.aborted) return;
+      if (reading || signal.aborted || live) return;
       reading = true;
       const start = Date.now();
       try {
-        frame = await capture(client, serial, signal);
+        const snapshot = await capture(client, serial, signal);
+        if (live) return;
+        frame = snapshot;
         post({
           type: 'frame',
           bytes: frame.png.buffer.slice(frame.png.byteOffset, frame.png.byteOffset + frame.png.byteLength),
           ms: Date.now() - start
         });
       } catch (e) {
+        if (live) return;
         frame = undefined;
         post({ type: 'frameError', error: e.message });
       } finally {
         reading = false;
       }
     }
+    async function startStream({ id, codec, audio }) {
+      live?.ctrl.abort();
+      const session = { id, ctrl: new AbortController() };
+      live = session;
+      try {
+        await mirrorStream(client, serial, jar, codec, audio, session.ctrl.signal, async packet => {
+          if (live !== session || !panel.visible) return false;
+          if (packet.type === 'session') {
+            // The video may be scaled. Input must use Android's actual display dimensions.
+            const snapshot = await capture(client, serial, session.ctrl.signal).catch(async e => {
+              const info = await client.shell(serial, ['wm', 'size'], { signal: session.ctrl.signal, quiet: true });
+              const size = [...info.stdout.matchAll(/(\d+)x(\d+)/g)].at(-1);
+              if (!size) throw e;
+              let width = Number(size[1]),
+                height = Number(size[2]);
+              if (packet.width > packet.height !== width > height) [width, height] = [height, width];
+              return { width, height };
+            });
+            if (live !== session) return false;
+            frame = snapshot;
+            packet.nativeWidth = frame.width;
+            packet.nativeHeight = frame.height;
+          }
+          return post({ ...packet, id });
+        });
+      } catch (e) {
+        if (live === session) post({ type: 'streamError', id, error: e.message });
+      } finally {
+        if (live === session) live = undefined;
+      }
+    }
+    function stopStream() {
+      live?.ctrl.abort();
+      live = undefined;
+    }
+    panel.onDidChangeViewState(() => {
+      if (!panel.visible && live) {
+        post({ type: 'streamStopped', id: live.id });
+        stopStream();
+      }
+    });
     const act = async (action, abort = signal) => {
       assertShellSuccess(
         await client.shell(serial, gesture(action, frame), { signal: abort, quiet: true, timeoutMs: 16000 })
@@ -243,7 +327,7 @@ function remoteTools(d) {
           if (m.manual) post({ type: 'textDone', ok });
         }
       } else if (m.type === 'save' && frame) {
-        const snapshot = frame.png;
+        const snapshot = live || !frame.png ? (await capture(client, serial, signal)).png : frame.png;
         const dest = await vscode.window.showSaveDialog({ defaultUri: defaultFile('android-' + Date.now() + '.png') });
         if (dest) await fs.writeFile(dest.fsPath, snapshot);
       } else if (m.type === 'record') {
@@ -300,7 +384,14 @@ function remoteTools(d) {
       }
     }
     panel.webview.onDidReceiveMessage(m => {
-      if (m.type === 'ready') return post({ type: 'identity', serial });
+      if (m.type === 'ready') return post({ type: 'identity', serial, audio: savedAudio(serial) });
+      if (m.type === 'audioMode') return saveAudio(serial, m.id).catch(e => status(e.message, true));
+      if (m.type === 'startStream') {
+        const task = startStream(m);
+        tasks.add(task);
+        return task.finally(() => tasks.delete(task));
+      }
+      if (m.type === 'stopStream' && live?.id === m.id) return stopStream();
       if (m.type === 'frame') return read();
       if (m.type === 'stop') {
         playback?.abort();
@@ -308,7 +399,9 @@ function remoteTools(d) {
         return macroState();
       }
       if (m.type === 'scrcpy' || m.type === 'video')
-        return (m.type === 'video' ? video(serial) : scrcpy(serial)).catch(e => status(e.message, true));
+        return (m.type === 'video' ? video(serial) : scrcpy(serial, false, m.audio)).catch(e =>
+          status(e.message, true)
+        );
       if (playback || count >= 30) {
         if (m.type === 'text' && m.manual) post({ type: 'textDone', ok: false });
         return status('Дождитесь выполнения команд.', true);
@@ -332,6 +425,11 @@ function remoteTools(d) {
     const serial = await requireDevice();
     if (serial) return fn(serial);
   };
-  return { remote, mirror: selected(s => scrcpy(s, true)), screenRecord: selected(video) };
+  return {
+    remote,
+    mirrorAudio: selected(chooseAudio),
+    mirror: selected(s => scrcpy(s, true)),
+    screenRecord: selected(video)
+  };
 }
 module.exports = { remoteTools, layout };

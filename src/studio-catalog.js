@@ -6,10 +6,23 @@ const groups = [
     'Пульт и трансляция',
     'device-mobile',
     [
-      ['remote', 'Пульт · экран, мышь и клавиатура', 'device-mobile'],
-      ['mirror', 'Трансляция и запись scrcpy', 'device-camera-video'],
+      ['remote', 'Пульт · встроенный scrcpy и кадры ADB', 'device-mobile'],
+      ['mirrorAudio', 'scrcpy · выбрать звук устройства', 'unmute'],
+      ['mirror', 'scrcpy · отдельное окно и запись', 'device-camera-video'],
+      ['recentConnections', 'Недавние подключения', 'history'],
       ['screenRecord', 'Записать видео MP4 через ADB', 'record'],
       ['capabilities', 'Проверить поддержку команд', 'verified']
+    ]
+  ],
+  [
+    'monkey',
+    'Monkey · запуск и тестирование',
+    'beaker',
+    [
+      ['monkeyLaunch', 'Monkey · запустить приложение', 'play'],
+      ['monkeyTv', 'Monkey · запустить на Android TV', 'device-desktop'],
+      ['monkeyTest', 'Monkey · тест приложения', 'beaker'],
+      ['monkeyStop', 'Monkey · остановить тест', 'debug-stop']
     ]
   ],
   [
@@ -115,6 +128,11 @@ function extend(entries) {
       ...options
     });
   }
+  const examples = {
+    monkeyLaunch: 'adb -s SERIAL shell monkey -p PACKAGE -c android.intent.category.LAUNCHER 1',
+    monkeyTv: 'adb -s SERIAL shell monkey -p PACKAGE -c android.intent.category.LEANBACK_LAUNCHER 1',
+    monkeyTest: 'adb -s SERIAL shell monkey -p PACKAGE -s SEED --throttle MS -v COUNT'
+  };
   for (const [, category, , actions] of groups)
     for (const [action, title] of actions) {
       entries.push({
@@ -124,6 +142,7 @@ function extend(entries) {
         title,
         args: [],
         action: 'adbPanel.' + action,
+        ...(examples[action] ? { syntax: examples[action], access: 'firmware' } : {}),
         description: title + '. Открывает инструмент ADB Device Studio.'
       });
     }

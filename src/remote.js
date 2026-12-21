@@ -161,7 +161,7 @@ function scrcpyArgs(serial, config, recording) {
     '--max-fps=' + config.fps,
     '--video-bit-rate=' + config.mbps + 'M',
     ...(config.size ? ['--max-size=' + config.size] : []),
-    ...(config.audio ? [] : ['--no-audio']),
+    ...require('./scrcpy').audioArgs(config.audioMode || 'off', true),
     ...(config.uhid ? ['--keyboard=uhid'] : []),
     ...(recording ? ['--record=' + recording] : [])
   ];
